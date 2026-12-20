@@ -1,0 +1,31 @@
+ALL RIGHTS RESERVED LICENSE
+Ayush Khoj Browser (AetherBrowse)
+Package ID: com.ayushkhoj.browser
+
+Copyright (c) 2026 Ayush Mondal (Class 9th). All Rights Reserved.
+
+PROPRIETARY OWNERSHIP & NO-COPYING NOTICE
+-----------------------------------------
+This software, source code, UI/UX design system, branding ("Ayush Khoj"),
+application architecture, custom configurations, icons, assets, and documentation
+are the original work and exclusive intellectual property of Ayush Mondal.
+
+Restrictions:
+1. No permission is granted to copy, clone, fork for redistribution, republish,
+   rebrand, sell, sublicense, or distribute this application or any substantial
+   portion of its source code or visual assets without prior written consent
+   from the copyright holder (Ayush Mondal).
+2. Unauthorized use of the "Ayush Khoj" name, logo, creator photograph, or
+   proprietary interface design is strictly prohibited.
+3. This software is provided "AS IS", without warranty of any kind, express or
+   implied. In no event shall the author be liable for any claim, damages, or
+   other liability arising from the use of this software.
+
+Third-Party Open-Source Software:
+This project incorporates open-source libraries (such as AndroidX, Jetpack
+Compose, Kotlin, OkHttp, Room, and Moshi) governed by their respective licenses.
+See NOTICE for full attribution details.
+
+Contact / Attribution:
+Author: Ayush Mondal (Class 9th)
+Project: Ayush Khoj Browser (Ayush-Khoj-Browser)

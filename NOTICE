@@ -1,0 +1,35 @@
+THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
+
+Ayush Khoj Browser (© 2026 Ayush Mondal, Class 9th) incorporates the following
+open-source libraries under their respective licenses:
+
+- AndroidX (Core, Activity, Lifecycle, Biometric, DataStore, Room, WebKit, Navigation)
+  License: Apache License 2.0
+  https://developer.android.com/jetpack
+
+- Jetpack Compose & Material 3
+  License: Apache License 2.0
+
+- Kotlin Standard Library & Kotlinx Coroutines
+  License: Apache License 2.0
+  https://kotlinlang.org
+
+- OkHttp3
+  License: Apache License 2.0
+  https://square.github.io/okhttp/
+
+- Moshi JSON
+  License: Apache License 2.0
+  https://github.com/square/moshi
+
+- Coil Image Loading
+  License: Apache License 2.0
+  https://coil-kt.github.io/coil/
+
+- Google Fonts bundled locally (Space Grotesk, Inter, JetBrains Mono, Playfair Display)
+  License: SIL Open Font License 1.1
+  https://fonts.google.com
+
+Note: Third-party libraries remain the property of their respective authors and
+are not covered by the proprietary All Rights Reserved license applied to
+Ayush Khoj Browser's original code, branding, and creator assets.

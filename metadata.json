@@ -1,0 +1,6 @@
+{
+  "name": "Ayush Khoj",
+  "description": "Original privacy-first Android search browser built by Ayush Mondal (Class 9th) with 24+ search engines, Metallic Graphite luxury UI, Sleeping Tabs, and optional AI Content Filter (BETA). © 2026 Ayush Mondal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
