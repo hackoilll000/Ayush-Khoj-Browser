@@ -24,8 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.GppGood
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
@@ -66,11 +68,15 @@ import com.example.core.config.BrowserConfig
 import com.example.core.config.BrowserFontPreset
 import com.example.core.config.DohProvider
 import com.example.core.config.HomeUiStyle
+import com.example.core.config.NetworkProfileMode
+import com.example.core.config.PerformanceProfileMode
 import com.example.core.config.SoundPack
 import com.example.core.config.TabSwitcherStyle
 import com.example.core.config.ThemePreset
 import com.example.core.config.ToolbarDensity
 import com.example.core.config.UserAgentPreset
+import com.example.core.config.WebsiteLockPolicy
+import com.example.core.preferences.PrefKeys
 import com.example.ui.browser.BrowserOverlay
 import com.example.ui.browser.BrowserUiState
 import com.example.ui.browser.BrowserViewModel
@@ -104,6 +110,22 @@ fun SettingsScreen(
                     title = "Customization Studio",
                     subtitle = "${prefs.themePreset.label} · ${prefs.fontPreset.label} · ${prefs.cornerRadiusDp.toInt()}dp radius",
                     onClick = { viewModel.setOverlay(BrowserOverlay.CUSTOMIZATION) }
+                )
+            }
+            item {
+                SettingsNavCard(
+                    icon = Icons.Outlined.Bolt,
+                    title = "Performance, Network & Gaming Center",
+                    subtitle = "${prefs.performanceProfileMode.label} · ${prefs.networkProfileMode.label}${if (prefs.gamingModeEnabled) " · Gaming ON" else ""}",
+                    onClick = { viewModel.setOverlay(BrowserOverlay.PERFORMANCE_CENTER) }
+                )
+            }
+            item {
+                SettingsNavCard(
+                    icon = Icons.Outlined.GppGood,
+                    title = "18+ Content Protection",
+                    subtitle = if (prefs.adultContentProtectionEnabled) "Active (Default ON) · Blocked: ${prefs.totalAdultBlocksCount}" else "Disabled",
+                    onClick = { viewModel.setOverlay(BrowserOverlay.ADULT_PROTECTION) }
                 )
             }
             item {
@@ -159,7 +181,11 @@ fun SettingsScreen(
             item {
                 SettingsCard {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { viewModel.togglePref(PrefKeys.AI_FILTER_BETA, !prefs.aiContentFilterBetaEnabled) }
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -174,7 +200,7 @@ fun SettingsScreen(
                         }
                         Switch(
                             checked = prefs.aiContentFilterBetaEnabled,
-                            onCheckedChange = { viewModel.togglePref("ai_content_filter_beta", it) }
+                            onCheckedChange = { viewModel.togglePref(PrefKeys.AI_FILTER_BETA, it) }
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -193,7 +219,7 @@ fun SettingsScreen(
                         "Interactive Sound Effects",
                         "Crisp synthesized clicks, chimes & mode transitions",
                         prefs.soundEffectsEnabled
-                    ) { viewModel.togglePref("sound_effects_enabled", it) }
+                    ) { viewModel.togglePref(PrefKeys.SOUND_EFFECTS, it) }
                     if (prefs.soundEffectsEnabled) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -213,7 +239,7 @@ fun SettingsScreen(
                         "Haptic Vibration Feedback",
                         "Subtle tactile feedback on buttons and gestures",
                         prefs.hapticsEnabled
-                    ) { viewModel.togglePref("haptics_enabled", it) }
+                    ) { viewModel.togglePref(PrefKeys.HAPTICS, it) }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle(
                         "TTS Voice Guide (Optional)",
@@ -227,24 +253,41 @@ fun SettingsScreen(
             item {
                 SettingsCard {
                     SettingToggle("Live Search Suggestions", "Query active search engine as you type", prefs.enableSearchSuggestions) {
-                        viewModel.togglePref("enable_search_suggestions", it)
+                        viewModel.togglePref(PrefKeys.SEARCH_SUGGESTIONS, it)
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle("Swipe Address Bar to Switch Tabs", "Slide horizontally across URL bar", prefs.addressBarSwipeTabs) {
-                        viewModel.togglePref("address_swipe_tabs", it)
+                        viewModel.togglePref(PrefKeys.ADDRESS_SWIPE_TABS, it)
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle("Auto-Hide Toolbars on Scroll", "Immersive full-screen reading", prefs.autoHideToolbarsOnScroll) {
-                        viewModel.togglePref("auto_hide_toolbars", it)
+                        viewModel.togglePref(PrefKeys.AUTO_HIDE_TOOLBARS, it)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.clearAllSearchHistory() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Clear Search Bar History (${prefs.searchHistory.size})")
                     }
                 }
             }
 
-            item { SectionLabel("STEALTH ONION & UNIFIED SESSIONS") }
+            item { SectionLabel("HARDWARE LOCKDOWN, STEALTH & SESSIONS") }
             item {
                 SettingsCard {
+                    SettingToggle(
+                        "Force Stop Camera, Mic & Location",
+                        "Zero device/GPS leaks · Websites see masked ID: खोज यूजर (खोज)",
+                        prefs.forceHardwareLockdownEnabled
+                    ) { viewModel.togglePref(PrefKeys.FORCE_HARDWARE_LOCKDOWN, it) }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { viewModel.toggleStealthOnionMode() }
+                            .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -255,19 +298,18 @@ fun SettingsScreen(
                         }
                         Switch(checked = prefs.stealthOnionModeEnabled, onCheckedChange = { viewModel.toggleStealthOnionMode() })
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle(
                         "Unified Login Across Search Engines",
                         "Stay signed in to YouTube, Google, GitHub, etc. when switching between search engines",
                         prefs.keepUnifiedSessionsEnabled
-                    ) { viewModel.togglePref("keep_unified_sessions", it) }
+                    ) { viewModel.togglePref(PrefKeys.UNIFIED_SESSIONS, it) }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle(
                         "Smart OAuth 2.0 SSO Cookies",
                         "Allows Google/Microsoft Sign-In redirects across websites without re-login",
                         prefs.smartOAuthCookiesEnabled
-                    ) { viewModel.togglePref("smart_oauth_cookies", it) }
+                    ) { viewModel.togglePref(PrefKeys.SMART_OAUTH_COOKIES, it) }
                 }
             }
 
@@ -292,6 +334,114 @@ fun SettingsScreen(
                 }
             }
 
+            item { SectionLabel("PERFORMANCE, NETWORK & GAMING") }
+            item {
+                SettingsCard {
+                    Text("Performance Profile", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PerformanceProfileMode.entries.forEach { prof ->
+                            SmallPillChip(prof.label, prefs.performanceProfileMode == prof) { viewModel.selectPerformanceProfile(prof) }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Network Profile", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NetworkProfileMode.entries.forEach { np ->
+                            SmallPillChip(np.label, prefs.networkProfileMode == np) { viewModel.selectNetworkProfile(np) }
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("Gaming Engine Mode", "Prioritizes active game tab & WebGL audio", prefs.gamingModeEnabled) {
+                        viewModel.toggleGamingMode()
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("DNS TTL Cache", "Cache DoH/DNS lookups in memory", prefs.dnsCacheEnabled) {
+                        viewModel.togglePref(PrefKeys.DNS_CACHE_ENABLED, it)
+                    }
+                }
+            }
+
+            item { SectionLabel("WEBSITE LOCK & POPUP PROTECTION") }
+            item {
+                SettingsCard {
+                    Text("Default Website Lock Policy", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WebsiteLockPolicy.entries.forEach { pol ->
+                            SmallPillChip(pol.label, prefs.websiteLockDefaultPolicy == pol) { viewModel.updateWebsiteLockPolicyOnActiveTab(pol) }
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("Block Unwanted Popups", "Stop unsolicited new windows & clickunders", prefs.blockUnwantedPopups) {
+                        viewModel.togglePref(PrefKeys.BLOCK_POPUPS, it)
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("Block Suspicious Redirects", "Intercept automatic cross-site ad redirects", prefs.blockSuspiciousRedirects) {
+                        viewModel.togglePref(PrefKeys.BLOCK_REDIRECTS, it)
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("Ask Before External Navigation", "Prompt before opening another domain in a new window", prefs.askBeforeExternalNavigation) {
+                        viewModel.togglePref(PrefKeys.ASK_EXTERNAL_NAV, it)
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("Phishing & Scam Protection", "Warn & block deceptive homograph/scam hosts", prefs.phishingProtectionEnabled) {
+                        viewModel.togglePref(PrefKeys.PHISHING_PROTECTION, it)
+                    }
+                }
+            }
+
+            item { SectionLabel("18+ CONTENT PROTECTION") }
+            item {
+                SettingsCard {
+                    SettingToggle(
+                        "18+ Content Filter (Default ON)",
+                        "Block explicit adult websites & media sources",
+                        prefs.adultContentProtectionEnabled
+                    ) { viewModel.toggleAdultProtection(it) }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle(
+                        "Enforce SafeSearch & Restricted Mode",
+                        "Keep search results & supported platforms safe",
+                        prefs.adultSafeSearchEnabled
+                    ) { viewModel.togglePref(PrefKeys.ADULT_SAFESEARCH, it) }
+                }
+            }
+
+            item { SectionLabel("UNIVERSAL MEDIA & PRIVATE STORAGE") }
+            item {
+                SettingsCard {
+                    SettingToggle("Long-Press Media Context Menu", "Detect images, GIFs & videos on long press", prefs.mediaLongPressMenuEnabled) {
+                        viewModel.togglePref(PrefKeys.MEDIA_LONG_PRESS, it)
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("Image & GIF Downloads", "Show download option for images and GIFs", prefs.mediaImageDownloadEnabled) {
+                        viewModel.togglePref(PrefKeys.MEDIA_IMAGE_DL, it)
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("Video Downloads (Direct Streams)", "Allow downloading accessible MP4/WebM sources", prefs.mediaVideoDownloadEnabled) {
+                        viewModel.togglePref(PrefKeys.MEDIA_VIDEO_DL, it)
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("Show Media Preview & Metadata", "Display resolution & file size in context menu", prefs.mediaShowPreview) {
+                        viewModel.togglePref(PrefKeys.MEDIA_SHOW_PREVIEW, it)
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("Download Completion Notifications", "Notify when private download finishes", prefs.mediaDownloadNotifications) {
+                        viewModel.togglePref(PrefKeys.MEDIA_NOTIFICATIONS, it)
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    SettingToggle("Private In-App Storage Only", "Save files inside private vault unless exported", prefs.privateStorageDefaultOnly) {
+                        viewModel.togglePref(PrefKeys.PRIVATE_STORAGE_ONLY, it)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(onClick = { viewModel.clearDownloadCache() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Clear Download Cache (${com.example.ui.panels.formatFileSize(state.downloadCacheBytes)})")
+                    }
+                }
+            }
+
             item { SectionLabel("MEDIA, READING & PERFORMANCE") }
             item {
                 SettingsCard {
@@ -300,19 +450,19 @@ fun SettingsScreen(
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle("Ultra Data Saver", "Block heavy images on metered links", prefs.ultraDataSaverEnabled) {
-                        viewModel.togglePref("ultra_data_saver", it)
+                        viewModel.togglePref(PrefKeys.ULTRA_DATA_SAVER, it)
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle("Background Media Playback", "Continue audio when minimized", prefs.backgroundMediaPlayback) {
-                        viewModel.togglePref("bg_media_playback", it)
+                        viewModel.togglePref(PrefKeys.BG_MEDIA, it)
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle("Fast DNS Prefetching", "Pre-resolve popular domains for faster loads", prefs.fastDnsPrefetchEnabled) {
-                        viewModel.togglePref("fast_dns_prefetch", it)
+                        viewModel.togglePref(PrefKeys.FAST_DNS_PREFETCH, it)
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle("Burn History on Session Burn", "Also erase history when tapping Burn", prefs.burnHistory) {
-                        viewModel.togglePref("burn_history", it)
+                        viewModel.togglePref(PrefKeys.BURN_HISTORY, it)
                     }
                 }
             }
@@ -348,222 +498,6 @@ fun SettingsScreen(
                             Text("${BrowserConfig.AUTHOR_GRADE} · Copyright, Disclaimers & Info", style = MaterialTheme.typography.labelSmall, color = tokens.textSecondary)
                         }
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = tokens.textTertiary)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun CustomizationStudioScreen(
-    state: BrowserUiState,
-    viewModel: BrowserViewModel,
-    onDismiss: () -> Unit
-) {
-    val tokens = LocalAetherTokens.current
-    val prefs = state.preferences
-
-    FullPanelScaffold(title = "Customization Studio", onClose = onDismiss) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(bottom = 32.dp)
-        ) {
-            // Live Real-Time Preview Card
-            item {
-                Surface(
-                    shape = RoundedCornerShape(tokens.cornerRadiusDp.dp),
-                    color = tokens.background,
-                    border = BorderStroke(0.75.dp, tokens.hairlineBorder)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("LIVE PREVIEW", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp), color = tokens.textTertiary)
-                        Text(
-                            BrowserConfig.APP_DISPLAY_NAME.uppercase(),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black, letterSpacing = 3.sp),
-                            color = tokens.textPrimary
-                        )
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(prefs.cornerRadiusDp.dp),
-                            color = tokens.elevatedSurface.copy(alpha = prefs.glassOpacity),
-                            border = BorderStroke(0.8.dp, tokens.primaryAccent.copy(alpha = 0.35f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Search with ${state.activeSearchEngine.name}…", style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(RoundedCornerShape((prefs.cornerRadiusDp * 0.5f).coerceIn(4f, 12f).dp))
-                                        .background(tokens.primaryAccent)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                SettingsCard {
-                    Text(
-                        "Home UI Design Style",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = tokens.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HomeUiStyle.entries.forEach { style ->
-                            SmallPillChip(style.label, prefs.homeUiStyle == style) { viewModel.selectHomeUiStyle(style) }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(prefs.homeUiStyle.subtitle, style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary)
-                }
-            }
-            item {
-                SettingsCard {
-                    Text(
-                        "Premium Color Themes (${ThemePreset.entries.size})",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = tokens.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    ThemePreset.entries.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            pair.forEach { preset ->
-                                val selected = prefs.themePreset == preset
-                                val borderColor = if (selected) {
-                                    Color(preset.previewAccentHex)
-                                } else {
-                                    Color(if (preset.isLight) 0x22000000 else 0x28FFFFFF)
-                                }
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            viewModel.selectTheme(preset)
-                                            viewModel.selectAccent("auto")
-                                        },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color(preset.previewSurfaceHex),
-                                    border = BorderStroke(if (selected) 2.dp else 0.7.dp, borderColor)
-                                ) {
-                                    ThemeSwatchTileContent(preset = preset, selected = selected)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                SettingsCard {
-                    Text("Accent Color", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LuxuryPalettes.accentSwatches.forEach { sw ->
-                            val active = prefs.accentHex.equals(sw.hex, true)
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(sw.color)
-                                    .border(if (active) 2.5.dp else 0.5.dp, if (active) tokens.textPrimary else tokens.hairlineBorder, CircleShape)
-                                    .clickable { viewModel.selectAccent(sw.hex) }
-                            )
-                        }
-                    }
-                }
-            }
-            item {
-                SettingsCard {
-                    Text("Typography", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BrowserFontPreset.entries.forEach { fp ->
-                            SmallPillChip(fp.label, prefs.fontPreset == fp) { viewModel.selectFont(fp) }
-                        }
-                    }
-                }
-            }
-            item {
-                SettingsCard {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Corner Radius", style = MaterialTheme.typography.bodyLarge, color = tokens.textPrimary)
-                        Text("${prefs.cornerRadiusDp.toInt()} dp", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
-                    }
-                    Slider(value = prefs.cornerRadiusDp, onValueChange = viewModel::setCornerRadius, valueRange = 0f..28f)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Surface Glass Opacity", style = MaterialTheme.typography.bodyLarge, color = tokens.textPrimary)
-                        Text("${(prefs.glassOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
-                    }
-                    Slider(value = prefs.glassOpacity, onValueChange = viewModel::setGlassOpacity, valueRange = 0.3f..1.0f)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Web Page Text Zoom", style = MaterialTheme.typography.bodyLarge, color = tokens.textPrimary)
-                        Text("${prefs.webTextZoomPercent}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
-                    }
-                    Slider(value = prefs.webTextZoomPercent.toFloat(), onValueChange = { viewModel.setWebTextZoom(it.toInt()) }, valueRange = 50f..200f)
-                }
-            }
-            item {
-                SettingsCard {
-                    Text("Tab Switcher View", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallPillChip("Card Grid", prefs.tabSwitcherStyle == TabSwitcherStyle.CARD_GRID) { viewModel.selectTabSwitcherStyle(TabSwitcherStyle.CARD_GRID) }
-                        SmallPillChip("Minimal List", prefs.tabSwitcherStyle == TabSwitcherStyle.VERTICAL_LIST) { viewModel.selectTabSwitcherStyle(TabSwitcherStyle.VERTICAL_LIST) }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("Toolbar Density", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ToolbarDensity.entries.forEach { d ->
-                            SmallPillChip(d.label, prefs.toolbarDensity == d) { viewModel.selectToolbarDensity(d) }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("Speed Dial Columns", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(3, 4, 5).forEach { cols ->
-                            SmallPillChip("$cols Columns", prefs.speedDialColumns == cols) { viewModel.setSpeedDialColumns(cols) }
-                        }
-                    }
-                }
-            }
-            item {
-                SettingsCard {
-                    Text("Toolbar Position", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallPillChip("Bottom Dock", !prefs.toolbarAtTop) { viewModel.togglePref("toolbar_at_top", false) }
-                        SmallPillChip("Top Bar", prefs.toolbarAtTop) { viewModel.togglePref("toolbar_at_top", true) }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
-                    SettingToggle("Floating Pill Dock", "Sleek detached hovering glass capsule", prefs.floatingBottomDock) {
-                        viewModel.togglePref("floating_bottom_dock", it)
-                    }
-                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
-                    SettingToggle("Ambient Theme Glow", "Subtle radial glow behind brand logo", prefs.spotlightGlowEnabled) {
-                        viewModel.togglePref("spotlight_glow_enabled", it)
-                    }
-                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
-                    SettingToggle("Monochrome Minimal Icons", "Sleek neutral shortcut badges", prefs.monochromeEngineBadges) {
-                        viewModel.togglePref("monochrome_engine_badges", it)
                     }
                 }
             }
@@ -651,7 +585,15 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 @Composable
 private fun SettingToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val tokens = LocalAetherTokens.current
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onChange(!checked) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = tokens.textPrimary)
             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary)

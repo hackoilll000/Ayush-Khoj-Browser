@@ -6,6 +6,8 @@ import android.os.Bundle
 /**
  * Core browser tab state tracked across Workspaces, Tab Switcher, and Sleeping Tabs hibernation.
  */
+import com.example.core.config.WebsiteLockVisualState
+
 data class BrowserTab(
     val id: String,
     val workspaceId: Long = 1L,
@@ -33,7 +35,15 @@ data class BrowserTab(
     val findInPageQuery: String = "",
     val findActiveMatch: Int = 0,
     val findTotalMatches: Int = 0,
-    val mediaSpeed: Float = 1.0f
+    val mediaSpeed: Float = 1.0f,
+    val websiteLockVisualState: WebsiteLockVisualState = WebsiteLockVisualState.UNLOCKED,
+    val lockedOriginDisplay: String = "",
+    val websiteLockBlockedCount: Int = 0,
+    val adultBlockedDomain: String? = null,
+    val adultBlockedCategory: String? = null,
+    val sslErrorHost: String? = null,
+    val sslErrorMessage: String? = null,
+    val rendererCrashed: Boolean = false
 )
 
 data class SslCertificateInfo(

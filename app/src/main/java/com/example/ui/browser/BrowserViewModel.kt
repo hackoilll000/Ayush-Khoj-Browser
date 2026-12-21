@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,17 +13,27 @@ import com.example.core.audio.BrowserSound
 import com.example.core.audio.BrowserSoundEngine
 import com.example.core.audio.VoiceGuideManager
 import com.example.core.backup.EncryptedBackupManager
+import com.example.core.config.AnimationSpeedPreset
+import com.example.core.config.BackgroundStyle
 import com.example.core.config.BrowserFontPreset
+import com.example.core.config.ColorSurfaceMode
+import com.example.core.config.DesignStylePreset
 import com.example.core.config.DohProvider
 import com.example.core.config.HomeUiStyle
+import com.example.core.config.NetworkProfileMode
+import com.example.core.config.PerformanceProfileMode
 import com.example.core.config.SoundPack
 import com.example.core.config.TabSwitcherStyle
 import com.example.core.config.ThemePreset
 import com.example.core.config.ToolbarDensity
 import com.example.core.config.ToolbarLayoutMode
+import com.example.core.config.UiDensityMode
 import com.example.core.config.UserAgentPreset
+import com.example.core.config.WebsiteLockPolicy
 import com.example.core.di.ServiceLocator
 import com.example.core.preferences.BrowserPreferences
+import com.example.core.preferences.PrefKeys
+import com.example.core.preferences.ThemeConfigJson
 import com.example.core.utils.BookmarkHtmlCodec
 import com.example.core.utils.PageActionHelper
 import com.example.data.local.entity.AdFilterListEntity
@@ -30,25 +42,32 @@ import com.example.data.local.entity.DownloadEntity
 import com.example.data.local.entity.HistoryEntity
 import com.example.data.local.entity.SearchEngineEntity
 import com.example.data.local.entity.UserscriptEntity
+import com.example.data.local.entity.WebsiteExceptionEntity
 import com.example.data.local.entity.WorkspaceEntity
+import com.example.downloads.DetectedMediaInfo
+import com.example.downloads.MediaDetectionEngine
 import com.example.engine.BrowserTab
 import com.example.engine.ConsoleLogEntry
+import com.example.engine.FullscreenController
 import com.example.engine.InstantAnswer
 import com.example.engine.NetworkLogEntry
 import com.example.engine.OmniboxIntelligence
 import com.example.engine.PageSummarizer
+import com.example.engine.PerformanceProfileManager
 import com.example.engine.ReaderArticle
 import com.example.engine.ResolvedOmniboxInput
 import com.example.engine.WebEngineCallbacks
 import com.example.engine.WebViewEngine
 import com.example.mcp.BrowserMcpServer
 import com.example.mcp.McpBrowserBridge
+import com.example.privacy.AdultContentProtectionEngine
 import com.example.privacy.BurnVaultController
+import com.example.privacy.NavigationDecision
 import com.example.privacy.PrivacyScripts
 import com.example.privacy.StealthOnionController
 import com.example.privacy.StealthRoutingStatus
+import com.example.privacy.WebsiteLockController
 import kotlinx.coroutines.Dispatchers
-import org.json.JSONArray
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,7 +78,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.ArrayDeque
 import java.util.UUID
 
 enum class BrowserOverlay {
@@ -84,8 +105,20 @@ enum class BrowserOverlay {
     QR_CODE,
     ABOUT_CREATOR,
     MCP_HUB,
-    PASSWORD_VAULT
+    PASSWORD_VAULT,
+    PERFORMANCE_CENTER,
+    ADULT_PROTECTION,
+    ARCADE
 }
+
+data class ExternalNavPromptState(
+    val tabId: String,
+    val destinationUrl: String,
+    val destinationDomain: String,
+    val reason: String,
+    val isWebsiteLock: Boolean,
+    val isExternalAsk: Boolean = false
+)
 
 data class BrowserUiState(
     val preferences: BrowserPreferences = BrowserPreferences(),
@@ -106,6 +139,7 @@ data class BrowserUiState(
     val downloads: List<DownloadEntity> = emptyList(),
     val userscripts: List<UserscriptEntity> = emptyList(),
     val filterLists: List<AdFilterListEntity> = emptyList(),
+    val websiteExceptions: List<WebsiteExceptionEntity> = emptyList(),
     val consoleLogs: List<ConsoleLogEntry> = emptyList(),
     val networkLogs: List<NetworkLogEntry> = emptyList(),
     val pageSource: String = "",
@@ -120,7 +154,15 @@ data class BrowserUiState(
     val stealthStatus: StealthRoutingStatus = StealthRoutingStatus(),
     val isBootReady: Boolean = false,
     val isFullscreenVideo: Boolean = false,
-    val exportedBackupJson: String = ""
+    val exportedBackupJson: String = "",
+    val pendingMediaMenu: DetectedMediaInfo? = null,
+    val pendingExternalNavPrompt: ExternalNavPromptState? = null,
+    val websiteLockBannerText: String? = null,
+    val viewerDownloadTarget: DownloadEntity? = null,
+    val safExportCandidate: DownloadEntity? = null,
+    val showAdultPinPrompt: Boolean = false,
+    val privateStorageBytes: Long = 0L,
+    val downloadCacheBytes: Long = 0L
 ) {
     val activeTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
@@ -161,6 +203,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val repos = ServiceLocator.repositories
     private val adBlocker = ServiceLocator.adBlocker
     private val downloadEngine = ServiceLocator.downloadEngine
+    private val websiteLockController = ServiceLocator.websiteLockController
+    private val networkEngine = ServiceLocator.networkOptimizationEngine
+    val performanceMonitor = ServiceLocator.performanceMonitor
+    private val privateExportManager = ServiceLocator.privateExportManager
+    val fullscreenController = FullscreenController()
     val voiceGuide: VoiceGuideManager = VoiceGuideManager(application)
 
     val mcpServer: BrowserMcpServer = BrowserMcpServer(
@@ -173,8 +220,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var latestPrefs = BrowserPreferences()
     private var latestUserscripts: List<UserscriptEntity> = emptyList()
     private var suggestionJob: Job? = null
+    private var bannerJob: Job? = null
+    private var mediaResolveJob: Job? = null
+
+    // Lock-free bounded ring buffers for DevTools so background network/console events never trigger per-request Compose recompositions!
+    private val networkBuffer = ArrayDeque<NetworkLogEntry>(140)
+    private val consoleBuffer = ArrayDeque<ConsoleLogEntry>(140)
+    private val logLock = Any()
 
     val uiState: StateFlow<BrowserUiState> = _localState.asStateFlow()
+    val networkDiagnostics = networkEngine.diagnostics
+    val performanceTelemetry = performanceMonitor.telemetry
+    val liveDownloadMetrics = downloadEngine.liveMetrics
 
     val preferencesFlow: StateFlow<BrowserPreferences> = prefsManager.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowserPreferences())
@@ -182,6 +239,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     init {
         createInitialTab()
         observeDataSources()
+        refreshStorageStats()
     }
 
     private fun createInitialTab() {
@@ -194,9 +252,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             prefsManager.preferencesFlow.collect { prefs ->
                 latestPrefs = prefs
+                ServiceLocator.latestPreferences = prefs
                 voiceGuide.setEnabled(prefs.ttsGuideEnabled)
                 _localState.update { it.copy(preferences = prefs, isBootReady = true) }
-                // Apply Stealth Onion proxy routing & refresh active WebView settings
                 val routing = StealthOnionController.applyRouting(
                     stealthEnabled = prefs.stealthOnionModeEnabled,
                     proxyType = prefs.proxyType,
@@ -204,7 +262,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     proxyPort = prefs.proxyPort
                 )
                 _localState.update { it.copy(stealthStatus = routing) }
-                engines.values.forEach { it.configureSettings(prefs) }
+                val activeId = _localState.value.activeTabId
+                engines.forEach { (id, eng) -> eng.configureSettings(prefs, isActiveTab = (id == activeId)) }
                 if (prefs.mcpEnabled && !mcpServer.status.value.isRunning) {
                     mcpServer.start(prefs.mcpPort)
                 } else if (!prefs.mcpEnabled && mcpServer.status.value.isRunning) {
@@ -249,6 +308,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         filterLists = filters
                     )
                 }
+                refreshStorageStats()
+            }
+        }
+        viewModelScope.launch {
+            repos.websiteExceptions.allExceptions.collect { list ->
+                websiteLockController.updateExceptions(list)
+                _localState.update { it.copy(websiteExceptions = list) }
+            }
+        }
+        viewModelScope.launch {
+            repos.sitePermissions.allPermissions.collect { perms ->
+                val whitelisted = perms.filter { !it.adBlockerEnabled }.map { it.domain }
+                adBlocker.syncWhitelistedDomains(whitelisted)
             }
         }
     }
@@ -269,8 +341,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
             prefsManager.setHomeUiStyle(homeUiStyle)
             prefsManager.setThemePreset(themePreset)
-            prefsManager.setBooleanFlag("sound_effects_enabled", soundEffectsEnabled)
-            prefsManager.setBooleanFlag("tts_guide_enabled", ttsGuideEnabled)
+            prefsManager.setBooleanFlag(PrefKeys.SOUND_EFFECTS, soundEffectsEnabled)
+            prefsManager.setBooleanFlag(PrefKeys.TTS_GUIDE, ttsGuideEnabled)
             prefsManager.setOnboardingCompleted(true)
             playSound(BrowserSound.MODE_NORMAL)
             speakIfEnabled("Welcome to Ayush Khoj. Everything is ready for you.")
@@ -303,7 +375,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun setTtsGuideEnabled(enabled: Boolean) {
         voiceGuide.setEnabled(enabled)
-        viewModelScope.launch { prefsManager.setBooleanFlag("tts_guide_enabled", enabled) }
+        viewModelScope.launch { prefsManager.setBooleanFlag(PrefKeys.TTS_GUIDE, enabled) }
         playSound(if (enabled) BrowserSound.TOGGLE_ON else BrowserSound.TOGGLE_OFF)
         if (enabled) {
             voiceGuide.speak("Voice guide turned on.")
@@ -326,12 +398,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             tabId = tabId,
             isGhost = tab.isGhost,
             adBlocker = adBlocker,
+            websiteLockController = websiteLockController,
+            networkOptimizationEngine = networkEngine,
             preferencesProvider = { latestPrefs },
             enabledUserscriptsProvider = { latestUserscripts },
             zappedSelectorsProvider = { emptyList() },
             callbacks = createCallbacksForTab(tabId)
         )
         engines[tabId] = engine
+        if (tab.isDesktopMode) {
+            engine.setDesktopMode(true, null)
+        }
         if (tab.savedState != null) {
             engine.restoreStateBundle(tab.savedState)
             updateTab(tabId) { it.copy(isSleeping = false, lastActiveAt = System.currentTimeMillis()) }
@@ -368,19 +445,63 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         updateTab(tabId) { it.copy(savedState = bundle, thumbnail = thumb, isSleeping = true) }
     }
 
+    private fun pushNetworkBuffer(entry: NetworkLogEntry) {
+        synchronized(logLock) {
+            networkBuffer.addFirst(entry)
+            while (networkBuffer.size > 120) networkBuffer.removeLast()
+        }
+        if (_localState.value.activeOverlay == BrowserOverlay.DEVTOOLS) {
+            val snapshot = synchronized(logLock) { networkBuffer.toList() }
+            _localState.update { it.copy(networkLogs = snapshot) }
+        }
+    }
+
+    private fun pushConsoleBuffer(msg: ConsoleLogEntry) {
+        synchronized(logLock) {
+            consoleBuffer.addFirst(msg)
+            while (consoleBuffer.size > 120) consoleBuffer.removeLast()
+        }
+        if (_localState.value.activeOverlay == BrowserOverlay.DEVTOOLS) {
+            val snapshot = synchronized(logLock) { consoleBuffer.toList() }
+            _localState.update { it.copy(consoleLogs = snapshot) }
+        }
+    }
+
     private fun createCallbacksForTab(tabId: String): WebEngineCallbacks = WebEngineCallbacks(
         onPageStarted = { url ->
-            updateTab(tabId) {
-                it.copy(url = url, isHome = false, isLoading = true, progress = 10, isReaderMode = false)
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                updateTab(tabId) {
+                    it.copy(
+                        url = url,
+                        isHome = false,
+                        isLoading = true,
+                        progress = 10,
+                        isReaderMode = false,
+                        sslErrorHost = null,
+                        sslErrorMessage = null,
+                        adultBlockedDomain = null,
+                        adultBlockedCategory = null,
+                        rendererCrashed = false
+                    )
+                }
             }
         },
         onPageFinished = { url, title ->
-            updateTab(tabId) {
-                it.copy(url = url, title = title.ifBlank { OmniboxIntelligence.extractHost(url) }, isLoading = false, progress = 100)
-            }
-            val tab = _localState.value.tabs.firstOrNull { it.id == tabId }
-            if (tab != null && !tab.isGhost && url.startsWith("http")) {
-                viewModelScope.launch {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                val lockState = websiteLockController.getState(tabId)
+                updateTab(tabId) {
+                    it.copy(
+                        url = url,
+                        title = title.ifBlank { OmniboxIntelligence.extractHost(url) },
+                        isLoading = false,
+                        progress = 100,
+                        websiteLockVisualState = lockState.visualState,
+                        lockedOriginDisplay = lockState.lockedOrigin?.displayOrigin.orEmpty(),
+                        websiteLockBlockedCount = lockState.blockedAttempts
+                    )
+                }
+                val tab = _localState.value.tabs.firstOrNull { it.id == tabId }
+                if (tab != null && !tab.isGhost && url.startsWith("http")) {
                     repos.history.recordVisit(title, url, OmniboxIntelligence.extractHost(url))
                 }
             }
@@ -397,12 +518,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         onSslInfoUpdated = { info ->
             updateTab(tabId) { it.copy(sslInfo = info) }
         },
-        onBlockedRequest = { entry ->
-            updateTab(tabId) { it.copy(blockedCount = it.blockedCount + 1) }
-            _localState.update { state ->
-                state.copy(networkLogs = (listOf(entry) + state.networkLogs).take(120))
+        onSslError = { host, message ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                updateTab(tabId) {
+                    it.copy(isLoading = false, sslErrorHost = host, sslErrorMessage = message)
+                }
             }
+        },
+        onBlockedRequest = { entry ->
+            pushNetworkBuffer(entry)
             viewModelScope.launch {
+                updateTab(tabId) { it.copy(blockedCount = it.blockedCount + 1) }
                 val isTracker = entry.reason.contains("Tracker", true)
                 prefsManager.recordBlockedMetrics(
                     ads = if (isTracker) 0L else 1L,
@@ -419,35 +545,520 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         },
         onNetworkRequest = { entry ->
-            _localState.update { state ->
-                state.copy(networkLogs = (listOf(entry) + state.networkLogs).take(120))
-            }
+            pushNetworkBuffer(entry)
         },
         onConsoleMessage = { msg ->
-            _localState.update { state ->
-                state.copy(consoleLogs = (listOf(msg) + state.consoleLogs).take(120))
-            }
+            pushConsoleBuffer(msg)
         },
         onDownloadRequested = { url, mime, _, _ ->
-            downloadEngine.enqueueAndStart(url = url, mimeType = mime.ifBlank { "application/octet-stream" })
-            toast("Download started")
+            val activeUrl = _localState.value.tabs.firstOrNull { it.id == tabId }?.url.orEmpty()
+            downloadEngine.enqueueAndStart(
+                url = url,
+                mimeType = mime.ifBlank { "application/octet-stream" },
+                sourcePageUrl = activeUrl
+            )
+            toast("Saving safely in Private Library…")
+        },
+        onMediaLongPressed = { initialInfo ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                openMediaContextMenu(initialInfo)
+            }
         },
         onFindResult = { active, total ->
             updateTab(tabId) { it.copy(findActiveMatch = active, findTotalMatches = total) }
         },
         onScrollDelta = { dy ->
-            if (latestPrefs.autoHideToolbarsOnScroll) {
-                if (dy > 24 && !_localState.value.isToolbarHidden) {
+            if (latestPrefs.autoHideToolbarsOnScroll && !_localState.value.isFullscreenVideo) {
+                if (dy > 28 && !_localState.value.isToolbarHidden) {
                     _localState.update { it.copy(isToolbarHidden = true) }
-                } else if (dy < -18 && _localState.value.isToolbarHidden) {
+                } else if (dy < -22 && _localState.value.isToolbarHidden) {
                     _localState.update { it.copy(isToolbarHidden = false) }
                 }
             }
         },
-        onOpenNewTab = { url -> openNewTab(url = url, isGhost = _localState.value.isGhostModeView) },
-        onEnterFullscreen = { _localState.update { it.copy(isFullscreenVideo = true) } },
-        onExitFullscreen = { _localState.update { it.copy(isFullscreenVideo = false) } }
+        onWindowOpenRequested = { url, isUserGesture ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                handleWindowOpen(tabId, url, isUserGesture)
+            }
+        },
+        onNavigationBlockedByLock = { destUrl, domain, reason ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                handleWebsiteLockBlock(tabId, destUrl, domain, reason)
+            }
+        },
+        onPopupOrRedirectBlocked = { destUrl, domain, reason, isExternalAsk ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                _localState.update {
+                    it.copy(
+                        pendingExternalNavPrompt = ExternalNavPromptState(
+                            tabId = tabId,
+                            destinationUrl = destUrl,
+                            destinationDomain = domain,
+                            reason = reason,
+                            isWebsiteLock = false,
+                            isExternalAsk = isExternalAsk
+                        )
+                    )
+                }
+                showTemporaryLockBanner("Blocked popup/redirect to $domain")
+            }
+        },
+        onAdultContentBlocked = { _, domain, category ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                updateTab(tabId) {
+                    it.copy(
+                        isLoading = false,
+                        adultBlockedDomain = domain,
+                        adultBlockedCategory = category
+                    )
+                }
+                prefsManager.recordBlockedMetrics(adultBlocks = 1L)
+                playSound(BrowserSound.SHIELD_LOCK)
+            }
+        },
+        onMaliciousBlocked = { domain, reason ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                toast("Blocked unsafe destination: $domain ($reason)")
+                playSound(BrowserSound.SHIELD_LOCK)
+            }
+        },
+        onGraphicsCapabilitiesProbed = { json ->
+            performanceMonitor.updateGraphicsFromProbeJson(json)
+        },
+        onRendererCrashed = { didCrash ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                engines.remove(tabId)?.destroy()
+                updateTab(tabId) { it.copy(isLoading = false, rendererCrashed = true) }
+                toast(if (didCrash) "Web engine crashed safely — tap Reload to recover" else "Web engine recycled")
+            }
+        },
+        onEnterFullscreen = { view, callback ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                fullscreenController.enterFullscreen(view, callback)
+                _localState.update { it.copy(isFullscreenVideo = true, isToolbarHidden = false) }
+            }
+        },
+        onExitFullscreen = {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                fullscreenController.exitFullscreen(notifyWebKit = false)
+                _localState.update { it.copy(isFullscreenVideo = false) }
+            }
+        }
     )
+
+    private fun handleWindowOpen(tabId: String, url: String, isUserGesture: Boolean) {
+        val adultCheck = AdultContentProtectionEngine.checkUrl(url, latestPrefs.adultContentProtectionEnabled)
+        if (adultCheck.isBlocked) {
+            updateTab(tabId) {
+                it.copy(isLoading = false, adultBlockedDomain = adultCheck.domain, adultBlockedCategory = adultCheck.category)
+            }
+            viewModelScope.launch { prefsManager.recordBlockedMetrics(adultBlocks = 1L) }
+            return
+        }
+
+        val currentUrl = _localState.value.tabs.firstOrNull { it.id == tabId }?.url.orEmpty()
+        val decision = websiteLockController.evaluateTopLevelNavigation(
+            tabId = tabId,
+            currentUrl = currentUrl,
+            destinationUrl = url,
+            hasUserGesture = isUserGesture,
+            isRedirect = false,
+            isNewWindowRequest = true,
+            prefs = latestPrefs,
+            adBlocker = adBlocker
+        )
+        when (decision) {
+            NavigationDecision.Allow -> openNewTab(url = url, isGhost = _localState.value.isGhostModeView)
+            is NavigationDecision.BlockByWebsiteLock -> handleWebsiteLockBlock(tabId, decision.destinationUrl, decision.destinationDomain, decision.reason)
+            is NavigationDecision.BlockPopupOrRedirect -> {
+                _localState.update {
+                    it.copy(
+                        pendingExternalNavPrompt = ExternalNavPromptState(
+                            tabId = tabId,
+                            destinationUrl = decision.destinationUrl,
+                            destinationDomain = decision.destinationDomain,
+                            reason = decision.reason,
+                            isWebsiteLock = false,
+                            isExternalAsk = decision.isExternalAsk
+                        )
+                    )
+                }
+                showTemporaryLockBanner("Popup blocked: ${decision.destinationDomain}")
+            }
+            is NavigationDecision.BlockMalicious -> toast("Blocked malicious popup to ${decision.destinationDomain}")
+        }
+    }
+
+    private fun handleWebsiteLockBlock(tabId: String, destUrl: String, domain: String, reason: String) {
+        val lockState = websiteLockController.getState(tabId)
+        updateTab(tabId) {
+            it.copy(
+                websiteLockVisualState = lockState.visualState,
+                websiteLockBlockedCount = lockState.blockedAttempts
+            )
+        }
+        _localState.update {
+            it.copy(
+                pendingExternalNavPrompt = ExternalNavPromptState(
+                    tabId = tabId,
+                    destinationUrl = destUrl,
+                    destinationDomain = domain,
+                    reason = reason,
+                    isWebsiteLock = true
+                )
+            )
+        }
+        showTemporaryLockBanner("External navigation blocked — Website Lock is active")
+    }
+
+    private fun showTemporaryLockBanner(text: String) {
+        _localState.update { it.copy(websiteLockBannerText = text) }
+        bannerJob?.cancel()
+        bannerJob = viewModelScope.launch {
+            delay(4000L)
+            _localState.update { it.copy(websiteLockBannerText = null) }
+        }
+    }
+
+    // ---- Website Lock & Navigation Protection Actions ----
+    fun toggleWebsiteLockOnActiveTab() {
+        val active = _localState.value.activeTab ?: return
+        if (active.isHome || active.url.isBlank()) {
+            toast("Open a website first to lock its origin")
+            return
+        }
+        val current = websiteLockController.getState(active.id)
+        if (current.isLocked) {
+            unlockActiveTab()
+        } else {
+            val locked = websiteLockController.lockTab(active.id, active.url, latestPrefs.websiteLockDefaultPolicy)
+            if (locked != null) {
+                updateTab(active.id) {
+                    it.copy(
+                        websiteLockVisualState = locked.visualState,
+                        lockedOriginDisplay = locked.lockedOrigin?.displayOrigin.orEmpty(),
+                        websiteLockBlockedCount = 0
+                    )
+                }
+                locked.lockedOrigin?.let { origin ->
+                    engines[active.id]?.evaluateJavascript(WebsiteLockController.buildLockedTabDomGuardScript(origin), null)
+                }
+                playSound(BrowserSound.SHIELD_LOCK)
+                toast("Website Lock ON (${locked.lockedOrigin?.host})")
+            } else {
+                toast("Cannot lock this page scheme")
+            }
+        }
+    }
+
+    fun unlockActiveTab() {
+        val active = _localState.value.activeTab ?: return
+        val unlocked = websiteLockController.unlockTab(active.id)
+        updateTab(active.id) {
+            it.copy(
+                websiteLockVisualState = unlocked.visualState,
+                lockedOriginDisplay = "",
+                websiteLockBlockedCount = 0
+            )
+        }
+        _localState.update { it.copy(pendingExternalNavPrompt = null, websiteLockBannerText = null) }
+        toast("Website Lock unlocked for this tab")
+    }
+
+    fun updateWebsiteLockPolicyOnActiveTab(policy: WebsiteLockPolicy) {
+        viewModelScope.launch { prefsManager.setStringValue(PrefKeys.WEBSITE_LOCK_POLICY, policy.id) }
+        _localState.value.activeTab?.let { active ->
+            websiteLockController.updatePolicy(active.id, policy)
+        }
+        toast("Lock policy: ${policy.label}")
+    }
+
+    fun allowExternalOnce() {
+        val prompt = _localState.value.pendingExternalNavPrompt ?: return
+        if (prompt.isWebsiteLock) {
+            websiteLockController.allowOnce(prompt.tabId, prompt.destinationUrl)
+        }
+        _localState.update { it.copy(pendingExternalNavPrompt = null) }
+        if (prompt.tabId == _localState.value.activeTabId) {
+            navigateToUrl(prompt.destinationUrl)
+        } else {
+            engines[prompt.tabId]?.loadUrl(prompt.destinationUrl)
+        }
+    }
+
+    fun allowExternalForTab() {
+        val prompt = _localState.value.pendingExternalNavPrompt ?: return
+        if (prompt.isWebsiteLock) {
+            websiteLockController.allowOriginForTab(prompt.tabId, prompt.destinationUrl)
+        } else {
+            viewModelScope.launch {
+                val host = prompt.destinationDomain.lowercase()
+                if (host.isNotBlank()) {
+                    repos.websiteExceptions.upsert(
+                        WebsiteExceptionEntity(domain = host, allowPopups = true, allowRedirects = true, allowExternalNavigation = true)
+                    )
+                }
+            }
+        }
+        _localState.update { it.copy(pendingExternalNavPrompt = null) }
+        openNewTab(url = prompt.destinationUrl, isGhost = _localState.value.isGhostModeView)
+    }
+
+    fun dismissExternalPrompt() {
+        _localState.update { it.copy(pendingExternalNavPrompt = null) }
+    }
+
+    fun removeWebsiteException(domain: String) = viewModelScope.launch {
+        repos.websiteExceptions.deleteForDomain(domain)
+    }
+
+    // ---- 18+ Content Protection & Guardian PIN ----
+    fun toggleAdultProtection(enable: Boolean, pinAttempt: String? = null) {
+        if (!enable && latestPrefs.adultPinLockEnabled && ServiceLocator.secureVault.hasAdultPin()) {
+            if (pinAttempt == null) {
+                _localState.update { it.copy(showAdultPinPrompt = true) }
+                return
+            }
+            if (!ServiceLocator.secureVault.verifyAdultPin(pinAttempt)) {
+                toast("Incorrect guardian PIN")
+                return
+            }
+        }
+        _localState.update { it.copy(showAdultPinPrompt = false) }
+        viewModelScope.launch {
+            prefsManager.setBooleanFlag(PrefKeys.ADULT_PROTECTION, enable)
+        }
+        playSound(if (enable) BrowserSound.SHIELD_LOCK else BrowserSound.TOGGLE_OFF)
+        toast(if (enable) "18+ Content Protection ON" else "18+ Content Protection OFF")
+    }
+
+    fun dismissAdultPinPrompt() {
+        _localState.update { it.copy(showAdultPinPrompt = false) }
+    }
+
+    fun setAdultGuardianPin(pin: String) {
+        if (pin.length < 4) {
+            toast("Enter at least a 4-digit PIN")
+            return
+        }
+        ServiceLocator.secureVault.saveAdultPin(pin)
+        viewModelScope.launch { prefsManager.setBooleanFlag(PrefKeys.ADULT_PIN_LOCK, true) }
+        toast("Guardian PIN enabled")
+    }
+
+    fun clearAdultGuardianPin() {
+        ServiceLocator.secureVault.clearAdultPin()
+        viewModelScope.launch { prefsManager.setBooleanFlag(PrefKeys.ADULT_PIN_LOCK, false) }
+        toast("Guardian PIN removed")
+    }
+
+    fun dismissAdultBlockedAndGoHome() {
+        val active = _localState.value.activeTab ?: return
+        updateTab(active.id) { it.copy(adultBlockedDomain = null, adultBlockedCategory = null) }
+        goHome()
+    }
+
+    // ---- Performance, Network & Gaming Profiles ----
+    fun selectPerformanceProfile(profile: PerformanceProfileMode) {
+        viewModelScope.launch {
+            PerformanceProfileManager.applyProfile(profile, prefsManager)
+            playSound(BrowserSound.TOGGLE_ON)
+            toast("${profile.label} profile active")
+        }
+    }
+
+    fun toggleGamingMode() {
+        val next = !latestPrefs.gamingModeEnabled
+        viewModelScope.launch {
+            PerformanceProfileManager.applyProfile(
+                if (next) PerformanceProfileMode.GAMING else PerformanceProfileMode.BALANCED,
+                prefsManager
+            )
+            toast(if (next) "Gaming Mode ON" else "Gaming Mode OFF")
+        }
+    }
+
+    fun selectNetworkProfile(profile: NetworkProfileMode) {
+        viewModelScope.launch {
+            prefsManager.setStringValue(PrefKeys.NETWORK_PROFILE, profile.id)
+            toast("Network profile: ${profile.label}")
+        }
+    }
+
+    fun refreshPerformanceCenterMetrics() {
+        performanceMonitor.refreshSystemMetrics(engines.size)
+        networkEngine.refreshEnvironmentStats()
+        refreshStorageStats()
+    }
+
+    fun recoverCrashedActiveTab() {
+        val active = _localState.value.activeTab ?: return
+        updateTab(active.id) { it.copy(rendererCrashed = false, isLoading = true) }
+        getOrCreateWebEngine(active.id)?.loadUrl(active.url)
+    }
+
+    fun dismissSslErrorAndGoBack() {
+        val active = _localState.value.activeTab ?: return
+        updateTab(active.id) { it.copy(sslErrorHost = null, sslErrorMessage = null) }
+        if (!goBack()) goHome()
+    }
+
+    // ---- Universal Long-Press Media Menu ----
+    fun openMediaContextMenu(initialInfo: DetectedMediaInfo) {
+        _localState.update { it.copy(pendingMediaMenu = initialInfo) }
+        if (initialInfo.isResolving) {
+            mediaResolveJob?.cancel()
+            mediaResolveJob = viewModelScope.launch {
+                val resolved = MediaDetectionEngine.resolveRemoteMetadata(initialInfo, ServiceLocator.okHttpClient)
+                _localState.update { state ->
+                    if (state.pendingMediaMenu?.primaryUrl == initialInfo.primaryUrl) {
+                        state.copy(pendingMediaMenu = resolved)
+                    } else state
+                }
+            }
+        }
+    }
+
+    fun dismissMediaContextMenu() {
+        mediaResolveJob?.cancel()
+        _localState.update { it.copy(pendingMediaMenu = null) }
+    }
+
+    fun downloadDetectedMedia(selectedUrl: String? = null) {
+        val info = _localState.value.pendingMediaMenu ?: return
+        val targetUrl = selectedUrl?.takeIf { it.isNotBlank() } ?: info.primaryUrl
+        if (!info.isDownloadable) {
+            toast(info.restrictionReason ?: "Direct download unavailable for this stream")
+            return
+        }
+        downloadEngine.enqueueAndStart(
+            url = targetUrl,
+            customFileName = info.fileName,
+            mimeType = info.mimeType,
+            sourcePageUrl = info.pageUrl,
+            mediaWidth = info.width,
+            mediaHeight = info.height
+        )
+        dismissMediaContextMenu()
+        toast("Downloading to Private Library…")
+    }
+
+    fun copyMediaUrl(url: String) {
+        val cm = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("Media URL", url))
+        toast("Address copied")
+    }
+
+    fun shareMediaUrl(url: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, url)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        getApplication<Application>().startActivity(Intent.createChooser(intent, "Share Media Link").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // ---- Private Download Library, Viewers & Explicit User Export ----
+    fun refreshStorageStats() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val priv = downloadEngine.getPrivateStorageUsageBytes()
+            val cache = downloadEngine.getDownloadCacheBytes()
+            _localState.update { it.copy(privateStorageBytes = priv, downloadCacheBytes = cache) }
+        }
+    }
+
+    fun syncPrivateDownloads() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val missing = downloadEngine.syncMissingFiles(_localState.value.downloads)
+            if (missing > 0) {
+                viewModelScope.launch(Dispatchers.Main) { toast("$missing missing/corrupted file(s) flagged") }
+            }
+            refreshStorageStats()
+        }
+    }
+
+    fun toggleDownloadFavorite(item: DownloadEntity) = viewModelScope.launch {
+        repos.downloads.setFavorite(item.id, !item.isFavorite)
+    }
+
+    fun renameDownload(item: DownloadEntity, newName: String) = viewModelScope.launch(Dispatchers.IO) {
+        val res = downloadEngine.renameDownload(item, newName)
+        launch(Dispatchers.Main) {
+            res.onSuccess { toast("Renamed to $it") }.onFailure { toast(it.message ?: "Rename failed") }
+        }
+    }
+
+    fun deleteDownloadsBatch(items: List<DownloadEntity>) = viewModelScope.launch {
+        downloadEngine.deleteMany(items)
+        refreshStorageStats()
+        toast("Removed ${items.size} item(s)")
+    }
+
+    fun clearDownloadCache() = viewModelScope.launch(Dispatchers.IO) {
+        val freed = downloadEngine.clearDownloadCache()
+        refreshStorageStats()
+        launch(Dispatchers.Main) {
+            toast("Cleared ${freed / 1024} KB of download cache")
+        }
+    }
+
+    fun clearAllPrivateDownloads() = viewModelScope.launch {
+        downloadEngine.clearAllPrivateDownloads(_localState.value.downloads)
+        refreshStorageStats()
+        toast("All private downloads deleted")
+    }
+
+    fun openInternalViewer(item: DownloadEntity) {
+        _localState.update { it.copy(viewerDownloadTarget = item) }
+    }
+
+    fun closeInternalViewer() {
+        _localState.update { it.copy(viewerDownloadTarget = null) }
+    }
+
+    fun exportToGallery(item: DownloadEntity) = viewModelScope.launch {
+        val res = privateExportManager.saveToGallery(item)
+        res.onSuccess { toast(it) }.onFailure { toast(it.message ?: "Gallery export failed") }
+    }
+
+    fun exportToPublicDownloads(item: DownloadEntity) = viewModelScope.launch {
+        val res = privateExportManager.exportToPublicDownloads(item)
+        res.onSuccess { toast(it) }.onFailure { toast(it.message ?: "Export failed") }
+    }
+
+    fun requestSafExport(item: DownloadEntity) {
+        _localState.update { it.copy(safExportCandidate = item) }
+    }
+
+    fun completeSafExport(destUri: Uri?) {
+        val candidate = _localState.value.safExportCandidate
+        _localState.update { it.copy(safExportCandidate = null) }
+        if (candidate == null || destUri == null) return
+        viewModelScope.launch {
+            val res = privateExportManager.exportToSafUri(candidate, destUri)
+            res.onSuccess { toast(it) }.onFailure { toast(it.message ?: "Export failed") }
+        }
+    }
+
+    fun shareDownloadFile(item: DownloadEntity) {
+        val intent = privateExportManager.buildShareIntent(item)
+        if (intent != null) {
+            getApplication<Application>().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else {
+            toast("File not available to share")
+        }
+    }
+
+    fun openDownloadWithApp(item: DownloadEntity) {
+        val intent = privateExportManager.buildOpenWithIntent(item)
+        if (intent != null) {
+            runCatching { getApplication<Application>().startActivity(intent) }.onFailure {
+                toast("No app installed to open this file type")
+            }
+        } else {
+            toast("File missing from private storage")
+        }
+    }
 
     // ---- Navigation & Omnibox ----
     fun openOmnibox() {
@@ -485,6 +1096,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun deleteOmniboxSuggestion(suggestion: String) {
+        _localState.update { it.copy(omniboxSuggestions = it.omniboxSuggestions - suggestion) }
+    }
+
     fun submitOmnibox(rawInput: String = _localState.value.omniboxQuery, overrideEngine: SearchEngineEntity? = null) {
         val input = rawInput.trim()
         if (input.isEmpty()) return
@@ -495,20 +1110,47 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         } else null
         val chosenOverride = overrideEngine ?: aiEngine
+        var isSearchQuery = chosenOverride != null || !OmniboxIntelligence.isLikelyUrl(input)
         val targetUrl = if (chosenOverride != null) {
             OmniboxIntelligence.buildSearchUrl(chosenOverride, input)
         } else {
             when (val resolved = OmniboxIntelligence.resolve(input, state.searchEngines, state.activeSearchEngine, latestPrefs.httpsOnlyMode)) {
-                is ResolvedOmniboxInput.OpenUrl -> resolved.url
-                is ResolvedOmniboxInput.Search -> resolved.resolvedUrl
+                is ResolvedOmniboxInput.OpenUrl -> {
+                    isSearchQuery = false
+                    resolved.url
+                }
+                is ResolvedOmniboxInput.Search -> {
+                    isSearchQuery = true
+                    resolved.resolvedUrl
+                }
             }
+        }
+        val isGhost = state.isGhostModeView || state.activeTab?.isGhost == true
+        if (isSearchQuery && !isGhost) {
+            viewModelScope.launch { prefsManager.recordSearchHistoryQuery(input) }
         }
         navigateToUrl(targetUrl)
     }
 
+    fun deleteSearchHistoryItem(query: String) {
+        _localState.update { it.copy(omniboxSuggestions = it.omniboxSuggestions - query) }
+        viewModelScope.launch {
+            prefsManager.deleteSearchHistoryQuery(query)
+        }
+        toast("Removed \"$query\" from search history")
+    }
+
+    fun clearAllSearchHistory() {
+        _localState.update { it.copy(omniboxSuggestions = emptyList()) }
+        viewModelScope.launch {
+            prefsManager.clearSearchHistory()
+        }
+        toast("Search history cleared")
+    }
+
     fun toggleAiSearchMode() {
         val next = !latestPrefs.aiSearchMode
-        viewModelScope.launch { prefsManager.setBooleanFlag("ai_search_mode", next) }
+        viewModelScope.launch { prefsManager.setBooleanFlag(PrefKeys.AI_SEARCH_MODE, next) }
         toast(if (next) "AI Search mode ON" else "Standard Web Search ON")
     }
 
@@ -516,7 +1158,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val next = !latestPrefs.stealthOnionModeEnabled
         playSound(if (next) BrowserSound.SHIELD_LOCK else BrowserSound.TOGGLE_OFF)
         viewModelScope.launch {
-            prefsManager.setBooleanFlag("stealth_onion_mode", next)
+            prefsManager.setBooleanFlag(PrefKeys.STEALTH_ONION_MODE, next)
             val status = StealthOnionController.applyRouting(
                 stealthEnabled = next,
                 proxyType = latestPrefs.proxyType,
@@ -549,7 +1191,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun setMcpEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            prefsManager.setBooleanFlag("mcp_enabled", enabled)
+            prefsManager.setBooleanFlag(PrefKeys.MCP_ENABLED, enabled)
             if (enabled) {
                 val ok = mcpServer.start(latestPrefs.mcpPort)
                 toast(if (ok) "MCP server running on 127.0.0.1:${latestPrefs.mcpPort}" else "Failed to start MCP server")
@@ -643,6 +1285,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun searchWithEngine(query: String, engine: SearchEngineEntity) {
         val q = query.trim()
         if (q.isEmpty()) return
+        val state = _localState.value
+        val isGhost = state.isGhostModeView || state.activeTab?.isGhost == true
+        if (!isGhost) {
+            viewModelScope.launch { prefsManager.recordSearchHistoryQuery(q) }
+        }
         navigateToUrl(OmniboxIntelligence.buildSearchUrl(engine, q))
     }
 
@@ -650,26 +1297,117 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val active = _localState.value.activeTab ?: return
         val safeUrl = url.trim()
         if (safeUrl.isEmpty()) return
+
+        // Evaluate 18+ Protection + Website Lock BEFORE navigating
+        val adultCheck = AdultContentProtectionEngine.checkUrl(safeUrl, latestPrefs.adultContentProtectionEnabled)
+        if (adultCheck.isBlocked) {
+            updateTab(active.id) {
+                it.copy(isHome = false, isLoading = false, adultBlockedDomain = adultCheck.domain, adultBlockedCategory = adultCheck.category)
+            }
+            _localState.update { it.copy(activeOverlay = BrowserOverlay.NONE, omniboxSuggestions = emptyList()) }
+            viewModelScope.launch { prefsManager.recordBlockedMetrics(adultBlocks = 1L) }
+            return
+        }
+
+        val lockDecision = websiteLockController.evaluateTopLevelNavigation(
+            tabId = active.id,
+            currentUrl = active.url,
+            destinationUrl = safeUrl,
+            hasUserGesture = true,
+            isRedirect = false,
+            isNewWindowRequest = false,
+            prefs = latestPrefs,
+            adBlocker = adBlocker
+        )
+        when (lockDecision) {
+            is NavigationDecision.BlockByWebsiteLock -> {
+                handleWebsiteLockBlock(active.id, lockDecision.destinationUrl, lockDecision.destinationDomain, lockDecision.reason)
+                _localState.update { it.copy(activeOverlay = BrowserOverlay.NONE) }
+                return
+            }
+            is NavigationDecision.BlockMalicious -> {
+                toast("Blocked unsafe website: ${lockDecision.destinationDomain}")
+                return
+            }
+            else -> Unit
+        }
+
         updateTab(active.id) {
-            it.copy(url = safeUrl, isHome = false, isLoading = true, progress = 5, isReaderMode = false, blockedCount = 0)
+            it.copy(
+                url = safeUrl,
+                isHome = false,
+                isLoading = true,
+                progress = 5,
+                isReaderMode = false,
+                blockedCount = 0,
+                adultBlockedDomain = null,
+                adultBlockedCategory = null,
+                sslErrorHost = null,
+                sslErrorMessage = null,
+                rendererCrashed = false
+            )
         }
         playSound(BrowserSound.SEARCH_LAUNCH)
+        fullscreenController.exitFullscreen()
         _localState.update {
-            it.copy(activeOverlay = BrowserOverlay.NONE, isToolbarHidden = false, omniboxSuggestions = emptyList(), instantAnswer = null)
+            it.copy(
+                activeOverlay = BrowserOverlay.NONE,
+                isToolbarHidden = false,
+                isFullscreenVideo = false,
+                omniboxSuggestions = emptyList(),
+                instantAnswer = null
+            )
         }
-        getOrCreateWebEngine(active.id)?.loadUrl(safeUrl)
+        getOrCreateWebEngine(active.id)?.let { eng ->
+            eng.onResume()
+            eng.loadUrl(safeUrl)
+        }
     }
 
     fun goHome() {
         val active = _localState.value.activeTab ?: return
+        fullscreenController.exitFullscreen()
         updateTab(active.id) {
-            it.copy(isHome = true, url = "", title = "New Tab", isLoading = false, progress = 0, isReaderMode = false)
+            it.copy(
+                isHome = true,
+                url = "",
+                title = "New Tab",
+                isLoading = false,
+                progress = 0,
+                isReaderMode = false,
+                adultBlockedDomain = null,
+                sslErrorHost = null,
+                rendererCrashed = false
+            )
         }
-        _localState.update { it.copy(activeOverlay = BrowserOverlay.NONE, isToolbarHidden = false) }
+        _localState.update { it.copy(activeOverlay = BrowserOverlay.NONE, isToolbarHidden = false, isFullscreenVideo = false) }
+    }
+
+    fun exitFullscreen() {
+        fullscreenController.exitFullscreen()
+        _localState.update { it.copy(isFullscreenVideo = false, isToolbarHidden = false) }
+        val activeId = _localState.value.activeTabId
+        engines[activeId]?.let { eng ->
+            eng.onResume()
+            eng.webView.requestLayout()
+            eng.webView.invalidate()
+        }
     }
 
     fun goBack(): Boolean {
         val state = _localState.value
+        if (state.isFullscreenVideo) {
+            exitFullscreen()
+            return true
+        }
+        if (state.viewerDownloadTarget != null) {
+            closeInternalViewer()
+            return true
+        }
+        if (state.pendingMediaMenu != null) {
+            dismissMediaContextMenu()
+            return true
+        }
         if (state.activeOverlay != BrowserOverlay.NONE) {
             _localState.update { it.copy(activeOverlay = BrowserOverlay.NONE) }
             return true
@@ -677,6 +1415,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val active = state.activeTab ?: return false
         if (active.isReaderMode) {
             updateTab(active.id) { it.copy(isReaderMode = false) }
+            return true
+        }
+        if (active.adultBlockedDomain != null || active.sslErrorHost != null) {
+            updateTab(active.id) { it.copy(adultBlockedDomain = null, sslErrorHost = null) }
+            goHome()
             return true
         }
         if (active.isHome) return false
@@ -693,6 +1436,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun reloadOrStop() {
         val active = _localState.value.activeTab ?: return
+        if (active.rendererCrashed) {
+            recoverCrashedActiveTab()
+            return
+        }
         val engine = engines[active.id] ?: return
         if (active.isLoading) engine.stopLoading() else engine.reload()
     }
@@ -705,6 +1452,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     // ---- Tab Management & Workspaces ----
     fun openNewTab(url: String? = null, isGhost: Boolean = _localState.value.isGhostModeView) {
+        fullscreenController.exitFullscreen()
         val tabId = UUID.randomUUID().toString()
         val tab = BrowserTab(
             id = tabId,
@@ -720,24 +1468,34 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 activeTabId = tabId,
                 isGhostModeView = isGhost,
                 activeOverlay = BrowserOverlay.NONE,
-                isToolbarHidden = false
+                isToolbarHidden = false,
+                isFullscreenVideo = false
             )
         }
+        engines.forEach { (id, eng) ->
+            if (id != tabId) eng.onPause()
+        }
         playSound(BrowserSound.TAB_OPEN)
-        if (!url.isNullOrBlank()) getOrCreateWebEngine(tabId)?.loadUrl(url)
+        if (!url.isNullOrBlank()) navigateToUrl(url)
     }
 
     fun selectTab(tabId: String) {
         val target = _localState.value.tabs.firstOrNull { it.id == tabId } ?: return
+        fullscreenController.exitFullscreen()
         _localState.update {
             it.copy(
                 activeTabId = tabId,
                 isGhostModeView = target.isGhost,
                 activeOverlay = BrowserOverlay.NONE,
-                isToolbarHidden = false
+                isToolbarHidden = false,
+                isFullscreenVideo = false
             )
         }
         if (!target.isHome) getOrCreateWebEngine(tabId)
+        engines.forEach { (id, eng) ->
+            eng.configureSettings(latestPrefs, isActiveTab = (id == tabId))
+            if (id == tabId) eng.onResume() else eng.onPause()
+        }
     }
 
     fun switchAdjacentTab(direction: Int) {
@@ -752,7 +1510,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun closeTab(tabId: String) {
         val state = _localState.value
         val target = state.tabs.firstOrNull { it.id == tabId } ?: return
+        if (state.activeTabId == tabId) {
+            fullscreenController.exitFullscreen()
+        }
         engines.remove(tabId)?.destroy()
+        websiteLockController.removeTab(tabId)
         if (!target.isGhost && !target.isHome && target.url.isNotBlank()) {
             viewModelScope.launch {
                 repos.closedTabs.push(target.title, target.url, target.workspaceId, false)
@@ -761,7 +1523,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val remaining = state.tabs.filterNot { it.id == tabId }
         if (remaining.isEmpty()) {
             val fresh = BrowserTab(id = UUID.randomUUID().toString(), workspaceId = latestPrefs.activeWorkspaceId, isGhost = state.isGhostModeView)
-            _localState.update { it.copy(tabs = listOf(fresh), activeTabId = fresh.id, lastClosedTab = target, secondaryTabId = null, isSplitScreen = false) }
+            _localState.update {
+                it.copy(
+                    tabs = listOf(fresh),
+                    activeTabId = fresh.id,
+                    lastClosedTab = target,
+                    secondaryTabId = null,
+                    isSplitScreen = false,
+                    isFullscreenVideo = false
+                )
+            }
             return
         }
         val newActive = if (state.activeTabId == tabId) {
@@ -769,14 +1540,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         } else {
             state.activeTabId
         }
+        val newActiveTab = remaining.firstOrNull { it.id == newActive }
         _localState.update {
             it.copy(
                 tabs = remaining,
                 activeTabId = newActive,
+                isGhostModeView = newActiveTab?.isGhost ?: it.isGhostModeView,
                 lastClosedTab = target,
                 secondaryTabId = if (it.secondaryTabId == tabId) null else it.secondaryTabId,
-                isSplitScreen = if (it.secondaryTabId == tabId) false else it.isSplitScreen
+                isSplitScreen = if (it.secondaryTabId == tabId) false else it.isSplitScreen,
+                isFullscreenVideo = if (state.activeTabId == tabId) false else it.isFullscreenVideo
             )
+        }
+        if (newActiveTab != null && !newActiveTab.isHome) {
+            getOrCreateWebEngine(newActive)?.onResume()
         }
     }
 
@@ -801,7 +1578,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleGhostModeView(ghost: Boolean) {
+        fullscreenController.exitFullscreen()
         if (_localState.value.isGhostModeView == ghost) {
+            _localState.update {
+                it.copy(
+                    activeOverlay = BrowserOverlay.NONE,
+                    isToolbarHidden = false,
+                    isFullscreenVideo = false
+                )
+            }
             playSound(BrowserSound.TAP)
             return
         }
@@ -809,7 +1594,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         speakIfEnabled(if (ghost) "Zero-Trace Ghost Mode active. Sites get blocked from cookies, storage, and tracking APIs." else "Normal Mode active. Your logins stay synced across search engines.")
         val existing = _localState.value.tabs.firstOrNull { it.isGhost == ghost }
         if (existing != null) {
-            _localState.update { it.copy(isGhostModeView = ghost, activeTabId = existing.id) }
+            _localState.update {
+                it.copy(
+                    isGhostModeView = ghost,
+                    activeTabId = existing.id,
+                    activeOverlay = BrowserOverlay.NONE,
+                    isToolbarHidden = false,
+                    isFullscreenVideo = false
+                )
+            }
+            if (!existing.isHome) getOrCreateWebEngine(existing.id)
+            engines.forEach { (id, eng) ->
+                eng.configureSettings(latestPrefs, isActiveTab = (id == existing.id))
+                if (id == existing.id) eng.onResume() else eng.onPause()
+            }
         } else {
             openNewTab(url = null, isGhost = ghost)
         }
@@ -830,13 +1628,41 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectWorkspace(workspaceId: Long) {
+        fullscreenController.exitFullscreen()
         viewModelScope.launch { prefsManager.setActiveWorkspace(workspaceId) }
         val wsTab = _localState.value.tabs.firstOrNull { !it.isGhost && it.workspaceId == workspaceId }
-        if (wsTab != null) {
-            _localState.update { it.copy(activeTabId = wsTab.id, isGhostModeView = false) }
+        val nextId = if (wsTab != null) {
+            _localState.update {
+                it.copy(
+                    activeTabId = wsTab.id,
+                    isGhostModeView = false,
+                    activeOverlay = BrowserOverlay.NONE,
+                    isToolbarHidden = false,
+                    isFullscreenVideo = false
+                )
+            }
+            wsTab.id
         } else {
             val newTab = BrowserTab(id = UUID.randomUUID().toString(), workspaceId = workspaceId, isGhost = false)
-            _localState.update { it.copy(tabs = it.tabs + newTab, activeTabId = newTab.id, isGhostModeView = false) }
+            _localState.update {
+                it.copy(
+                    tabs = it.tabs + newTab,
+                    activeTabId = newTab.id,
+                    isGhostModeView = false,
+                    activeOverlay = BrowserOverlay.NONE,
+                    isToolbarHidden = false,
+                    isFullscreenVideo = false
+                )
+            }
+            newTab.id
+        }
+        val selectedTab = _localState.value.tabs.firstOrNull { it.id == nextId }
+        if (selectedTab != null && !selectedTab.isHome) {
+            getOrCreateWebEngine(nextId)
+        }
+        engines.forEach { (id, eng) ->
+            eng.configureSettings(latestPrefs, isActiveTab = (id == nextId))
+            if (id == nextId) eng.onResume() else eng.onPause()
         }
     }
 
@@ -846,7 +1672,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // ---- Power Tools (Reader, Dark Mode, Desktop, Find, Zapper, Video Speed, Page Actions) ----
+    // ---- Power Tools ----
     fun toggleDesktopMode() {
         val active = _localState.value.activeTab ?: return
         val next = !active.isDesktopMode
@@ -857,7 +1683,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleForcedDarkModeGlobal() {
         val next = !latestPrefs.forcedDarkModeGlobal
-        viewModelScope.launch { prefsManager.setBooleanFlag("forced_dark_global", next) }
+        viewModelScope.launch { prefsManager.setBooleanFlag(PrefKeys.FORCED_DARK, next) }
         engines.values.forEach { engine ->
             engine.evaluateJavascript(
                 if (next) PrivacyScripts.SMART_DARK_MODE_SCRIPT else PrivacyScripts.REMOVE_DARK_MODE_SCRIPT,
@@ -984,16 +1810,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             playSound(BrowserSound.BURN_SWEEP)
             speakIfEnabled("Clearing session data.")
             _localState.update { it.copy(isBurning = true, activeOverlay = BrowserOverlay.NONE) }
+            fullscreenController.exitFullscreen()
             val activeViews = engines.values.map { it.webView }
             BurnVaultController.burnSession(getApplication(), latestPrefs, repos, activeViews)
+            if (latestPrefs.burnHistory) {
+                prefsManager.clearSearchHistory()
+            }
             delay(550L)
             if (latestPrefs.burnTabs) {
                 engines.values.forEach { it.destroy() }
                 engines.clear()
+                websiteLockController.clearAll()
                 val fresh = BrowserTab(id = UUID.randomUUID().toString(), workspaceId = latestPrefs.activeWorkspaceId)
                 _localState.update { it.copy(tabs = listOf(fresh), activeTabId = fresh.id, secondaryTabId = null, isSplitScreen = false) }
             }
-            _localState.update { it.copy(isBurning = false, consoleLogs = emptyList(), networkLogs = emptyList()) }
+            synchronized(logLock) {
+                networkBuffer.clear()
+                consoleBuffer.clear()
+            }
+            _localState.update { it.copy(isBurning = false, consoleLogs = emptyList(), networkLogs = emptyList(), isFullscreenVideo = false) }
             toast("Session burned cleanly")
         }
     }
@@ -1004,6 +1839,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (host.isBlank()) return
         val next = !adBlocker.isWhitelisted(host)
         adBlocker.setWhitelisted(host, next)
+        viewModelScope.launch {
+            val existing = repos.sitePermissions.getForDomain(host)
+            repos.sitePermissions.upsert(
+                (existing ?: com.example.data.local.entity.SitePermissionEntity(domain = host)).copy(
+                    adBlockerEnabled = !next,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
         toast(if (next) "Shield paused for $host" else "Shield enabled for $host")
         reloadOrStop()
     }
@@ -1018,6 +1862,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun toggleEngineQuickBar(engine: SearchEngineEntity) = viewModelScope.launch {
         repos.searchEngines.update(engine.copy(isEnabledInQuickBar = !engine.isEnabledInQuickBar))
     }
+
     fun addCustomSearchEngine(name: String, template: String, keyword: String) {
         if (name.isBlank() || !template.startsWith("https://") || keyword.isBlank()) {
             toast("Enter name, keyword, and https:// URL with %s")
@@ -1037,6 +1882,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             toast("Added $name")
         }
     }
+
     fun deleteCustomSearchEngine(engine: SearchEngineEntity) = viewModelScope.launch {
         if (!engine.isBuiltIn) repos.searchEngines.delete(engine)
     }
@@ -1049,10 +1895,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (isSpeedDial) toast("Shortcut added")
         }
     }
+
     fun deleteBookmark(id: Long) = viewModelScope.launch { repos.bookmarks.deleteWithChildren(id) }
     fun toggleBookmarkSpeedDial(bm: BookmarkEntity) = viewModelScope.launch {
         repos.bookmarks.update(bm.copy(isSpeedDial = !bm.isSpeedDial))
     }
+
     fun exportBookmarksHtml(): String = BookmarkHtmlCodec.exportToHtml(_localState.value.bookmarks)
     fun importBookmarksHtml(html: String) = viewModelScope.launch {
         val imported = BookmarkHtmlCodec.importFromHtml(html)
@@ -1065,6 +1913,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         repos.history.deleteSince(System.currentTimeMillis() - minutesAgo * 60_000L)
         toast("Cleared recent history")
     }
+
     fun clearAllHistory() = viewModelScope.launch {
         repos.history.clearAll()
         toast("All history cleared")
@@ -1075,12 +1924,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun removeDownload(id: Long) = downloadEngine.cancelAndRemove(id)
     fun enqueueManualDownload(url: String, fileName: String) {
         downloadEngine.enqueueAndStart(url.trim(), fileName.trim().ifBlank { null })
-        toast("Queued download")
+        toast("Queued in Private Library")
     }
 
     fun toggleUserscript(script: UserscriptEntity) = viewModelScope.launch {
         repos.userscripts.setEnabled(script.id, !script.isEnabled)
     }
+
     fun addUserscript(name: String, match: String, js: String, css: String) = viewModelScope.launch {
         repos.userscripts.save(
             UserscriptEntity(
@@ -1094,9 +1944,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         )
         toast("Userscript saved")
     }
+
     fun deleteCustomUserscript(id: Long) = viewModelScope.launch { repos.userscripts.deleteCustom(id) }
 
     fun refreshDevToolsSnapshots() {
+        val netSnap: List<NetworkLogEntry>
+        val conSnap: List<ConsoleLogEntry>
+        synchronized(logLock) {
+            netSnap = networkBuffer.toList()
+            conSnap = consoleBuffer.toList()
+        }
+        _localState.update { it.copy(networkLogs = netSnap, consoleLogs = conSnap) }
+
         val active = _localState.value.activeTab ?: return
         val engine = engines[active.id] ?: return
         engine.evaluateJavascript(PrivacyScripts.PAGE_SOURCE_SCRIPT) { src ->
@@ -1120,7 +1979,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 message = "> $command\n<= ${unescapeJsString(result)}",
                 source = "console"
             )
-            _localState.update { it.copy(consoleLogs = (listOf(entry) + it.consoleLogs).take(120)) }
+            pushConsoleBuffer(entry)
         }
     }
 
@@ -1135,20 +1994,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setOverlay(overlay: BrowserOverlay) {
         _localState.update { it.copy(activeOverlay = overlay) }
         if (overlay == BrowserOverlay.DEVTOOLS) refreshDevToolsSnapshots()
+        if (overlay == BrowserOverlay.PERFORMANCE_CENTER) refreshPerformanceCenterMetrics()
+        if (overlay == BrowserOverlay.DOWNLOADS) syncPrivateDownloads()
     }
 
     fun selectTheme(preset: ThemePreset) = viewModelScope.launch {
         prefsManager.setThemePreset(preset)
         playSound(BrowserSound.TAP)
     }
+
     fun selectHomeUiStyle(style: HomeUiStyle) = viewModelScope.launch {
         prefsManager.setHomeUiStyle(style)
         playSound(BrowserSound.TOGGLE_ON)
     }
+
     fun selectSoundPack(pack: SoundPack) = viewModelScope.launch {
         prefsManager.setSoundPack(pack)
         BrowserSoundEngine.play(BrowserSound.TUTORIAL_STEP, pack, enabled = pack != SoundPack.OFF, volume = latestPrefs.soundVolume)
     }
+
     fun setSoundVolume(vol: Float) = viewModelScope.launch { prefsManager.setSoundVolume(vol) }
     fun selectAccent(hex: String) = viewModelScope.launch { prefsManager.setAccentHex(hex) }
     fun setCornerRadius(dp: Float) = viewModelScope.launch { prefsManager.setCornerRadius(dp) }
@@ -1157,20 +2021,32 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setWebTextZoom(percent: Int) = viewModelScope.launch { prefsManager.setWebTextZoom(percent) }
     fun selectToolbarLayout(mode: ToolbarLayoutMode) = viewModelScope.launch { prefsManager.setToolbarLayout(mode) }
     fun selectToolbarDensity(density: ToolbarDensity) = viewModelScope.launch { prefsManager.setToolbarDensity(density) }
-    fun selectTabSwitcherStyle(style: TabSwitcherStyle) = viewModelScope.launch { prefsManager.setStringValue("tab_switcher_style", style.id) }
-    fun setDohProvider(provider: DohProvider) = viewModelScope.launch { prefsManager.setStringValue("doh_provider", provider.id) }
-    fun setUserAgentPreset(preset: UserAgentPreset) = viewModelScope.launch { prefsManager.setStringValue("ua_preset", preset.id) }
+    fun selectTabSwitcherStyle(style: TabSwitcherStyle) = viewModelScope.launch { prefsManager.setStringValue(PrefKeys.TAB_SWITCHER_STYLE, style.id) }
+    fun setDohProvider(provider: DohProvider) = viewModelScope.launch { prefsManager.setStringValue(PrefKeys.DOH_PROVIDER, provider.id) }
+    fun setUserAgentPreset(preset: UserAgentPreset) = viewModelScope.launch { prefsManager.setStringValue(PrefKeys.UA_PRESET, preset.id) }
     fun togglePref(key: String, value: Boolean) = viewModelScope.launch {
         prefsManager.setBooleanFlag(key, value)
         playSound(if (value) BrowserSound.TOGGLE_ON else BrowserSound.TOGGLE_OFF)
     }
-    fun setSpeedDialColumns(cols: Int) = viewModelScope.launch { prefsManager.setIntValue("speed_dial_columns", cols.coerceIn(3, 5)) }
+
+    fun selectDockLayoutMode(toolbarAtTop: Boolean, floatingDock: Boolean) = viewModelScope.launch {
+        prefsManager.update { prefs ->
+            prefs[androidx.datastore.preferences.core.booleanPreferencesKey(PrefKeys.TOOLBAR_AT_TOP)] = toolbarAtTop
+            prefs[androidx.datastore.preferences.core.booleanPreferencesKey(PrefKeys.FLOATING_DOCK)] = floatingDock
+            if (!toolbarAtTop && floatingDock) {
+                prefs[androidx.datastore.preferences.core.stringPreferencesKey(PrefKeys.TOOLBAR_LAYOUT)] = ToolbarLayoutMode.FLOATING_PILL.id
+            }
+        }
+        playSound(BrowserSound.TAP)
+    }
+
+    fun setSpeedDialColumns(cols: Int) = viewModelScope.launch { prefsManager.setIntValue(PrefKeys.SPEED_DIAL_COLS, cols.coerceIn(3, 5)) }
 
     fun prefetchDnsForPopularSites() {
         if (!latestPrefs.fastDnsPrefetchEnabled) return
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
             listOf("www.google.com", "duckduckgo.com", "www.startpage.com", "en.wikipedia.org", "github.com").forEach { host ->
-                runCatching { java.net.InetAddress.getByName(host) }
+                runCatching { ServiceLocator.okHttpClient.dns.lookup(host) }
             }
         }
     }
@@ -1196,6 +2072,40 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         toast(if (added > 0) "Updated filters (+$added rules)" else "Filters already up to date")
     }
 
+    fun selectDesignStylePreset(style: DesignStylePreset) = viewModelScope.launch { prefsManager.setStringValue("design_style_preset", style.id); playSound(BrowserSound.TAP) }
+    fun selectColorSurfaceMode(mode: ColorSurfaceMode) = viewModelScope.launch { prefsManager.setStringValue("color_surface_mode", mode.id); playSound(BrowserSound.TAP) }
+    fun selectUiDensityMode(mode: UiDensityMode) = viewModelScope.launch { prefsManager.setStringValue("ui_density_mode", mode.id); playSound(BrowserSound.TAP) }
+    fun selectAnimationSpeed(speed: AnimationSpeedPreset) = viewModelScope.launch { prefsManager.setStringValue("animation_speed", speed.id); playSound(BrowserSound.TAP) }
+    fun setUiScale(scale: Float) = viewModelScope.launch { prefsManager.setFloatValue("ui_scale", scale.coerceIn(0.85f, 1.35f)) }
+    fun setBackgroundStyle(style: BackgroundStyle) = viewModelScope.launch { prefsManager.setStringValue("background_style", style.id) }
+    fun setCustomWallpaperFromUri(uri: Uri?) = viewModelScope.launch { prefsManager.setStringValue("custom_wallpaper_uri", uri?.toString().orEmpty()); playSound(BrowserSound.TAP) }
+    fun clearCustomWallpaper() = viewModelScope.launch { prefsManager.setStringValue("custom_wallpaper_uri", "") }
+    fun setCustomFontFromUri(uri: Uri?) = viewModelScope.launch { prefsManager.setStringValue("custom_font_path", uri?.toString().orEmpty()); playSound(BrowserSound.TAP) }
+    fun clearCustomFont() = viewModelScope.launch { prefsManager.setStringValue("custom_font_path", "") }
+    fun setWallpaperBlur(blur: Float) = viewModelScope.launch { prefsManager.setFloatValue("wallpaper_blur", blur.coerceIn(0f, 36f)) }
+    fun setWallpaperDim(dim: Float) = viewModelScope.launch { prefsManager.setFloatValue("wallpaper_dim", dim.coerceIn(0f, 0.85f)) }
+    fun exportThemeConfigJson(): String = ThemeConfigJson.fromPreferences(latestPrefs).encode()
+    fun importThemeConfigJson(json: String): Boolean {
+        var success = false
+        val decoded = ThemeConfigJson.decode(json)
+        if (decoded.isSuccess) {
+            val config = decoded.getOrNull()
+            if (config != null) {
+                success = true
+                viewModelScope.launch {
+                    prefsManager.setThemePreset(ThemePreset.fromId(config.themePresetId))
+                    prefsManager.setFloatValue("corner_radius_dp", config.cornerRadiusDp)
+                    prefsManager.setFloatValue("glass_opacity", config.glassOpacity)
+                    prefsManager.setFloatValue("blur_intensity", config.blurIntensity)
+                    toast("Theme configuration applied successfully")
+                }
+            }
+        } else {
+            toast("Invalid theme JSON config")
+        }
+        return success
+    }
+
     private fun updateTab(tabId: String, transform: (BrowserTab) -> BrowserTab) {
         _localState.update { state ->
             state.copy(tabs = state.tabs.map { if (it.id == tabId) transform(it) else it })
@@ -1207,10 +2117,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
+        performanceMonitor.stopFrameMonitoring()
+        fullscreenController.exitFullscreen()
         voiceGuide.release()
         mcpServer.stop()
         engines.values.forEach { it.destroy() }
         engines.clear()
+        websiteLockController.clearAll()
         super.onCleared()
     }
 

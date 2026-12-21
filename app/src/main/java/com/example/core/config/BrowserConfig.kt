@@ -9,7 +9,7 @@ object BrowserConfig {
     const val CODE_NAME = "AetherBrowse"
     const val PACKAGE_ID = "com.ayushkhoj.browser"
     const val REPO_NAME = "Ayush-Khoj-Browser"
-    const val VERSION_NAME = "2.1.0"
+    const val VERSION_NAME = "2.4.0"
     const val AUTHOR_NAME = "Ayush Mondal"
     const val AUTHOR_GRADE = "Class 9th"
     const val COPYRIGHT_NOTICE = "© 2026 Ayush Mondal. All Rights Reserved."
@@ -35,7 +35,8 @@ enum class ThemePreset(val id: String, val label: String, val isLight: Boolean, 
     SOLAR_SAND("solar_sand", "Solar Sand", true, 0xFFFAF6F0, 0xFFFFFFFF, 0xFFC2410C, 0xFFEA580C),
     SAGE_CREAM("sage_cream", "Sage & Cream", true, 0xFFF4F1EA, 0xFFFFFFFF, 0xFF059669, 0xFF10B981),
     CYBER_AMBER("cyber_amber", "Cyber Amber", false, 0xFF0D0D0F, 0xFF18181B, 0xFFF59E0B, 0xFFFBBF24),
-    NORD_FROST("nord_frost", "Nord Frost", false, 0xFF2E3440, 0xFF3B4252, 0xFF88C0D0, 0xFF81A1C1);
+    NORD_FROST("nord_frost", "Nord Frost", false, 0xFF2E3440, 0xFF3B4252, 0xFF88C0D0, 0xFF81A1C1),
+    OBSIDIAN_SLATE("obsidian_slate", "Obsidian Slate", false, 0xFF0B0E14, 0xFF151922, 0xFF3B82F6, 0xFF60A5FA);
 
     companion object {
         fun fromId(id: String): ThemePreset = entries.firstOrNull { it.id == id } ?: OBSIDIAN_PRO
@@ -102,7 +103,8 @@ enum class BrowserFontPreset(val id: String, val label: String) {
     INTER("inter", "Inter"),
     SPACE_GROTESK("space_grotesk", "Space Grotesk"),
     PLAYFAIR_SERIF("playfair", "Playfair Serif"),
-    JETBRAINS_MONO("jetbrains_mono", "JetBrains Mono");
+    JETBRAINS_MONO("jetbrains_mono", "JetBrains Mono"),
+    ACCESSIBILITY_WIDE("accessibility_wide", "Accessibility Wide");
 
     companion object {
         fun fromId(id: String): BrowserFontPreset = entries.firstOrNull { it.id == id } ?: PLUS_JAKARTA_SANS
@@ -172,13 +174,52 @@ enum class DownloadStatus(val id: String) {
 
 enum class DownloadCategory(val id: String, val label: String) {
     ALL("all", "All"),
-    VIDEO("video", "Videos"),
-    AUDIO("audio", "Audio"),
     IMAGE("image", "Images"),
+    VIDEO("video", "Videos"),
+    GIF("gif", "GIFs"),
+    AUDIO("audio", "Audio"),
     DOCUMENT("document", "Docs"),
-    APK("apk", "APKs"),
     ARCHIVE("archive", "Archives"),
+    APK("apk", "APKs"),
     OTHER("other", "Other")
+}
+
+enum class NetworkProfileMode(val id: String, val label: String, val description: String) {
+    STANDARD("standard", "Standard", "Normal browsing behavior and caching"),
+    SPEED("speed", "Speed Mode", "Aggressive connection reuse, DoH & cache prioritization"),
+    DATA_SAVER("data_saver", "Data Saver", "Reduces background traffic, preloading & heavy media");
+
+    companion object {
+        fun fromId(id: String): NetworkProfileMode = entries.firstOrNull { it.id == id } ?: STANDARD
+    }
+}
+
+enum class PerformanceProfileMode(val id: String, val label: String, val subtitle: String) {
+    BALANCED("balanced", "Balanced", "Adaptive performance & battery"),
+    SPEED("speed", "Speed", "Fast DNS, aggressive caching & connection reuse"),
+    GAMING("gaming", "Gaming", "Prioritizes active game tab, WebGL & touch responsiveness"),
+    BATTERY_SAVER("battery_saver", "Battery Saver", "Minimizes background tabs & extra animations"),
+    PRIVACY("privacy", "Privacy", "Maximum tracker, cookie & fingerprint shielding"),
+    SAFE_BROWSING("safe_browsing", "Safe Browsing", "Strict navigation guard, HTTPS-first & phishing blocks");
+
+    companion object {
+        fun fromId(id: String): PerformanceProfileMode = entries.firstOrNull { it.id == id } ?: BALANCED
+    }
+}
+
+enum class WebsiteLockPolicy(val id: String, val label: String) {
+    STRICT_SAME_ORIGIN("strict_same_origin", "Strict Same-Origin (scheme + host + port)"),
+    SAME_REGISTRABLE_DOMAIN("same_registrable_domain", "Same Site Domain (allows subdomains)");
+
+    companion object {
+        fun fromId(id: String): WebsiteLockPolicy = entries.firstOrNull { it.id == id } ?: STRICT_SAME_ORIGIN
+    }
+}
+
+enum class WebsiteLockVisualState {
+    UNLOCKED,
+    LOCKED,
+    LOCKED_BLOCKED_ATTEMPT
 }
 
 enum class UserscriptRunAt(val id: String) {
@@ -190,5 +231,71 @@ enum class UserscriptRunAt(val id: String) {
 enum class BackgroundStyle(val id: String, val label: String) {
     OBSIDIAN_MESH("obsidian_mesh", "Aurora Mesh"),
     SOLID("solid", "Solid Color"),
-    CUSTOM_IMAGE("custom_image", "Gallery Wallpaper")
+    CUSTOM_IMAGE("custom_image", "Gallery Wallpaper");
+
+    companion object {
+        fun fromId(id: String): BackgroundStyle = entries.firstOrNull { it.id == id } ?: OBSIDIAN_MESH
+    }
+}
+
+enum class DesignStylePreset(val id: String, val label: String, val subtitle: String = "") {
+    GLASSMORPHISM("glassmorphism", "Glassmorphism", "Frosted blur transparency"),
+    MINIMAL_ZEN("minimal_zen", "Minimalist Zen", "Borderless clean layout"),
+    MATERIAL_SOFT("material_soft", "Material Soft", "Dynamic soft UI"),
+    NEOBRUTALISM("neobrutalism", "Neobrutalism", "Thick borders & hard shadows"),
+    CYBERPUNK_TERMINAL("cyberpunk_terminal", "Cyberpunk Terminal", "Neon dark accents");
+
+    companion object {
+        fun fromId(id: String): DesignStylePreset = entries.firstOrNull { it.id == id } ?: GLASSMORPHISM
+    }
+}
+
+enum class ColorSurfaceMode(val id: String, val label: String) {
+    DYNAMIC("dynamic", "Dynamic Color"),
+    OBSIDIAN("obsidian", "Obsidian Dark"),
+    TITANIUM("titanium", "Titanium"),
+    AURORA("aurora", "Midnight Aurora"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark"),
+    OLED_BLACK("oled_black", "OLED Black"),
+    AUTO_SYSTEM("auto_system", "Auto System");
+
+    companion object {
+        fun fromId(id: String): ColorSurfaceMode = entries.firstOrNull { it.id == id } ?: DARK
+    }
+}
+
+enum class UiDensityMode(val id: String, val label: String, val paddingScale: Float = 1.0f) {
+    COMPACT("compact", "Compact", 0.75f),
+    BALANCED("balanced", "Balanced", 1.0f),
+    COMFORTABLE("comfortable", "Comfortable", 1.2f),
+    SPACIOUS("spacious", "Spacious", 1.4f);
+
+    companion object {
+        fun fromId(id: String): UiDensityMode = entries.firstOrNull { it.id == id } ?: COMFORTABLE
+    }
+}
+
+enum class AnimationSpeedPreset(val id: String, val label: String, val multiplier: Float, val durationFactor: Float = 1.0f) {
+    INSTANT("instant", "Instant", 0f, 0f),
+    FAST("fast", "Fast", 0.5f, 0.5f),
+    NORMAL("normal", "Normal", 1.0f, 1.0f),
+    NORMAL_1X("normal_1x", "Normal", 1.0f, 1.0f),
+    CINEMATIC("cinematic", "Cinematic", 1.5f, 1.5f);
+
+    companion object {
+        fun fromId(id: String): AnimationSpeedPreset = entries.firstOrNull { it.id == id } ?: NORMAL_1X
+    }
+}
+
+enum class UserProfileMode(val id: String, val label: String) {
+    STUDENT("student", "Student Mode"),
+    ADULT("adult", "Adult / Professional"),
+    OLDER("older", "Senior / Large UI"),
+    SENIOR("senior", "Senior"),
+    DEFAULT("default", "All Features");
+
+    companion object {
+        fun fromId(id: String): UserProfileMode = entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
 }

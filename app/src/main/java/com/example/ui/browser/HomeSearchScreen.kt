@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.QrCode2
@@ -261,7 +263,7 @@ fun HomeSearchScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 96.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Low-profile top status & mode bar (30dp visual height micro-pills)
@@ -293,7 +295,10 @@ fun HomeSearchScreen(
             if (tokens.designStyle != DesignStylePreset.MINIMAL_ZEN) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     MicroStatusPill(
@@ -321,6 +326,16 @@ fun HomeSearchScreen(
                         onClick = { tap(); onOpenShield() },
                         testTag = "home_shield_pill"
                     )
+                    if (prefs.forceHardwareLockdownEnabled) {
+                        MicroStatusPill(
+                            label = "Cam/Mic OFF",
+                            icon = Icons.Outlined.Lock,
+                            active = true,
+                            activeColor = tokens.statusSafe,
+                            onClick = { tap(); onOpenShield() },
+                            testTag = "home_hardware_lock_pill"
+                        )
+                    }
                     if (prefs.aiContentFilterBetaEnabled) {
                         MicroStatusPill(
                             label = "AI Filter",
@@ -334,7 +349,7 @@ fun HomeSearchScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(0.75f, fill = true).height(28.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
             // Clean vector-sharp hexagonal "A" magnifying-glass monogram
             BrandEmblem(size = 76.dp)
@@ -352,7 +367,9 @@ fun HomeSearchScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = if (isGhost) {
-                    "Zero history · Zero cookies · Screen protected"
+                    "Zero history · Zero cookies · ID: खोज यूजर"
+                } else if (prefs.forceHardwareLockdownEnabled) {
+                    "Cam/Mic/Loc Force Stopped · ID: खोज यूजर"
                 } else {
                     "Search faster · Logins stay connected across engines"
                 },
@@ -480,7 +497,13 @@ fun HomeSearchScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Lightweight ghost action pills directly below the omnibox
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 GhostActionPill("Paste & Go", Icons.Outlined.ContentPasteGo, { tap(); onPasteAndGo() }, "home_paste_go_button")
                 GhostActionPill("Downloads", Icons.Outlined.Download, { tap(); onOpenDownloads() }, "home_downloads_button")
                 GhostActionPill("QR Share", Icons.Outlined.QrCode2, { tap(); onOpenQr() }, "home_qr_button")
@@ -640,7 +663,7 @@ fun HomeSearchScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f, fill = true).height(18.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
             Text(
                 text = "Built by ${BrowserConfig.AUTHOR_NAME} · ${BrowserConfig.AUTHOR_GRADE}",

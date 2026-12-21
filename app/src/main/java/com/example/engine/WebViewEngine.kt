@@ -2,16 +2,22 @@ package com.example.engine
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Build
 import android.os.Bundle
 import android.os.Message
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -21,16 +27,23 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import com.example.core.config.PerformanceProfileMode
 import com.example.core.config.UserAgentPreset
+import com.example.core.network.NetworkOptimizationEngine
 import com.example.core.preferences.BrowserPreferences
 import com.example.data.local.entity.UserscriptEntity
+import com.example.downloads.DetectedMediaInfo
+import com.example.downloads.MediaDetectionEngine
 import com.example.privacy.AdBlockerEngine
+import com.example.privacy.AdultContentProtectionEngine
 import com.example.privacy.AiContentFilter
+import com.example.privacy.NavigationDecision
 import com.example.privacy.PrivacyScripts
 import com.example.privacy.UrlTrackingStripper
+import com.example.privacy.WebsiteLockController
+import com.example.privacy.YouTubeCompatibilityManager
 import java.io.ByteArrayInputStream
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 data class WebEngineCallbacks(
@@ -40,22 +53,31 @@ data class WebEngineCallbacks(
     val onTitleChanged: (title: String) -> Unit,
     val onHistoryChanged: (canBack: Boolean, canForward: Boolean) -> Unit,
     val onSslInfoUpdated: (SslCertificateInfo?) -> Unit,
+    val onSslError: (host: String, message: String) -> Unit,
     val onBlockedRequest: (NetworkLogEntry) -> Unit,
     val onAiBlocksRemoved: (count: Int) -> Unit,
     val onNetworkRequest: (NetworkLogEntry) -> Unit,
     val onConsoleMessage: (ConsoleLogEntry) -> Unit,
     val onDownloadRequested: (url: String, mimeType: String, contentDisposition: String, contentLength: Long) -> Unit,
+    val onMediaLongPressed: (DetectedMediaInfo) -> Unit,
     val onFindResult: (active: Int, total: Int) -> Unit,
     val onScrollDelta: (dy: Int) -> Unit,
-    val onOpenNewTab: (url: String) -> Unit,
-    val onEnterFullscreen: () -> Unit,
+    val onWindowOpenRequested: (url: String, isUserGesture: Boolean) -> Unit,
+    val onNavigationBlockedByLock: (destinationUrl: String, domain: String, reason: String) -> Unit,
+    val onPopupOrRedirectBlocked: (destinationUrl: String, domain: String, reason: String, isExternalAsk: Boolean) -> Unit,
+    val onAdultContentBlocked: (url: String, domain: String, category: String) -> Unit,
+    val onMaliciousBlocked: (domain: String, reason: String) -> Unit,
+    val onGraphicsCapabilitiesProbed: (json: String?) -> Unit,
+    val onRendererCrashed: (didCrash: Boolean) -> Unit,
+    val onEnterFullscreen: (view: View?, callback: WebChromeClient.CustomViewCallback?) -> Unit,
     val onExitFullscreen: () -> Unit
 )
 
 /**
- * Hardware-accelerated AndroidX WebKit wrapper implementing [BrowserEngine].
- * Integrates ad/tracker blocking, URL tracking stripping, anti-fingerprinting, cosmetic filters,
- * forced dark mode, userscripts, Ghost Mode isolation, and DevTools telemetry.
+ * Stabilized, Hardware-Accelerated AndroidX WebKit wrapper implementing [BrowserEngine].
+ * Fixes scroll flickering (no extra FBO LAYER_TYPE_HARDWARE over Chromium compositor),
+ * supports genuine WebChromeClient fullscreen playback, Website Lock, 18+ content guard,
+ * popup/redirect blocking, Universal Long-Press Media Detection, Gaming priority & crash recovery.
  */
 @SuppressLint("SetJavaScriptEnabled")
 class WebViewEngine(
@@ -63,18 +85,43 @@ class WebViewEngine(
     override val tabId: String,
     private val isGhost: Boolean,
     private val adBlocker: AdBlockerEngine,
+    private val websiteLockController: WebsiteLockController,
+    private val networkOptimizationEngine: NetworkOptimizationEngine,
     private val preferencesProvider: () -> BrowserPreferences,
     private val enabledUserscriptsProvider: () -> List<UserscriptEntity>,
     private val zappedSelectorsProvider: (domain: String) -> List<String>,
     private val callbacks: WebEngineCallbacks
 ) : BrowserEngine {
 
-    val webView: WebView = object : WebView(context) {
+    private val contextWrapper = MutableContextWrapper(context.applicationContext)
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var pageLoadStartMs = 0L
+
+    fun attachActivityContext(activityContext: Context) {
+        if (contextWrapper.baseContext !== activityContext) {
+            contextWrapper.baseContext = activityContext
+        }
+    }
+
+    val webView: WebView = object : WebView(contextWrapper) {
         private var lastY = 0
+
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) {
+                lastTouchX = ev.x
+                lastTouchY = ev.y
+            }
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_UP) {
+                websiteLockController.recordUserInteraction(tabId)
+            }
+            return super.dispatchTouchEvent(ev)
+        }
+
         override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
             super.onScrollChanged(l, t, oldl, oldt)
             val dy = t - oldt
-            if (kotlin.math.abs(dy) > 4 && t != lastY) {
+            if (kotlin.math.abs(dy) > 6 && t != lastY) {
                 lastY = t
                 callbacks.onScrollDelta(dy)
             }
@@ -90,14 +137,51 @@ class WebViewEngine(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        // GPU hardware layer for silky 90Hz/120Hz scrolling
-        webView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-        webView.overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        // Use LAYER_TYPE_NONE so Chromium's native GPU compositor renders without double-FBO scroll flicker
+        webView.setLayerType(View.LAYER_TYPE_NONE, null)
+        webView.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+
+        webView.setOnLongClickListener {
+            val prefs = preferencesProvider()
+            val hitResult = webView.hitTestResult
+            val isHitImage = hitResult.type == WebView.HitTestResult.IMAGE_TYPE ||
+                hitResult.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+            val hitExtra = hitResult.extra
+            val currentPageUrl = webView.url.orEmpty()
+
+            if (!prefs.mediaLongPressMenuEnabled) {
+                return@setOnLongClickListener if (isHitImage && !hitExtra.isNullOrBlank()) {
+                    callbacks.onDownloadRequested(hitExtra, "image/jpeg", "", -1L)
+                    true
+                } else false
+            }
+
+            val density = webView.resources.displayMetrics.density.coerceAtLeast(1f)
+            val cssX = (lastTouchX / density).coerceAtLeast(0f)
+            val cssY = (lastTouchY / density).coerceAtLeast(0f)
+            val script = MediaDetectionEngine.buildDomInspectAtPointScript(cssX, cssY)
+
+            webView.evaluateJavascript(script) { domJson ->
+                val detected = MediaDetectionEngine.parseInitialInfo(
+                    domJsonRaw = domJson,
+                    hitTestUrl = hitExtra,
+                    hitTestIsImage = isHitImage,
+                    currentPageUrl = currentPageUrl
+                )
+                if (detected != null) {
+                    callbacks.onMediaLongPressed(detected)
+                }
+            }
+            // Consume long-press cleanly if Android already identified an image target;
+            // for video/SVG/background elements, let selection proceed only if DOM returned nothing.
+            isHitImage
+        }
+
         configureSettings(preferencesProvider())
         attachClients()
     }
 
-    fun configureSettings(prefs: BrowserPreferences, desktopOverride: Boolean? = null) {
+    fun configureSettings(prefs: BrowserPreferences, desktopOverride: Boolean? = null, isActiveTab: Boolean = true) {
         val settings = webView.settings
         val useDesktop = desktopOverride ?: currentUaDesktop
         currentUaDesktop = useDesktop
@@ -105,9 +189,7 @@ class WebViewEngine(
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = !isGhost && prefs.keepUnifiedSessionsEnabled
         settings.databaseEnabled = !isGhost && prefs.keepUnifiedSessionsEnabled
-        settings.loadsImagesAutomatically = !prefs.ultraDataSaverEnabled
-        settings.blockNetworkImage = prefs.ultraDataSaverEnabled
-        settings.mediaPlaybackRequiresUserGesture = true
+        settings.mediaPlaybackRequiresUserGesture = !prefs.gamingModeEnabled
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
         settings.setSupportZoom(true)
@@ -122,16 +204,28 @@ class WebViewEngine(
         } else {
             WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         }
-        settings.cacheMode = if (isGhost) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+        networkOptimizationEngine.applyProfileToWebSettings(settings, isGhost, prefs)
+        if (prefs.ultraDataSaverEnabled) {
+            settings.loadsImagesAutomatically = false
+            settings.blockNetworkImage = true
+        }
+        val lockHardware = prefs.forceHardwareLockdownEnabled || isGhost || prefs.stealthOnionModeEnabled
+        settings.setGeolocationEnabled(!lockHardware)
         @Suppress("DEPRECATION")
         settings.saveFormData = !isGhost
         settings.textZoom = prefs.webTextZoomPercent.coerceIn(50, 200)
-        settings.userAgentString = resolveUserAgent(prefs, useDesktop || isGhost && prefs.stealthOnionModeEnabled)
+        settings.userAgentString = resolveUserAgent(prefs, useDesktop || (isGhost && prefs.stealthOnionModeEnabled))
 
-        // Unified Cookie & OAuth 2.0 Session Jar shared across ALL search engines.
-        // Note: CookieManager is process-wide on Android WebView, so Ghost Mode never mutates
-        // global acceptCookie to avoid wiping Normal logins; instead Ghost tabs strictly block
-        // JS cookie/storage/beacon/device APIs via ZERO_TRACE_GHOST_SCRIPT & per-WebView 3P cookie block.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val priority = if (isActiveTab || prefs.gamingModeEnabled) {
+                WebView.RENDERER_PRIORITY_IMPORTANT
+            } else {
+                WebView.RENDERER_PRIORITY_WAIVED
+            }
+            val waivedWhenNotVisible = !isActiveTab && prefs.performanceProfileMode == PerformanceProfileMode.BATTERY_SAVER
+            runCatching { webView.setRendererPriorityPolicy(priority, waivedWhenNotVisible) }
+        }
+
         val cookieManager = CookieManager.getInstance()
         if (!isGhost) {
             cookieManager.setAcceptCookie(prefs.keepUnifiedSessionsEnabled)
@@ -143,7 +237,6 @@ class WebViewEngine(
             cookieManager.setAcceptThirdPartyCookies(webView, false)
         }
 
-        // Smart algorithmic dark mode support via AndroidX WebKit
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, prefs.forcedDarkModeGlobal)
         }
@@ -153,24 +246,20 @@ class WebViewEngine(
     }
 
     private fun resolveUserAgent(prefs: BrowserPreferences, desktop: Boolean): String {
-        if (prefs.stealthOnionModeEnabled || isGhost) {
-            // Generic hardware-masked UA hiding device brand, model & build number
-            return if (desktop) {
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Version/131.0"
-            } else {
-                "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Mobile"
-            }
-        }
         if (desktop) {
-            return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Version/131.0"
+            return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        }
+        if (prefs.stealthOnionModeEnabled || isGhost || prefs.forceHardwareLockdownEnabled) {
+            // Masked generic UA — never exposes real phone model or build fingerprint
+            return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         }
         return when (prefs.userAgentPreset) {
             UserAgentPreset.STANDARD_MOBILE -> WebSettings.getDefaultUserAgent(webView.context)
             UserAgentPreset.MOBILE_COMPACT -> "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148"
-            UserAgentPreset.DESKTOP_STANDARD -> "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101"
-            UserAgentPreset.DESKTOP_ALT -> "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1"
-            UserAgentPreset.DESKTOP_LINUX -> "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Version/131.0"
-            UserAgentPreset.PRIVACY_MASKED -> "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Mobile"
+            UserAgentPreset.DESKTOP_STANDARD -> "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
+            UserAgentPreset.DESKTOP_ALT -> "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"
+            UserAgentPreset.DESKTOP_LINUX -> "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            UserAgentPreset.PRIVACY_MASKED -> "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
             UserAgentPreset.CUSTOM -> prefs.customUserAgent.ifBlank { WebSettings.getDefaultUserAgent(webView.context) }
             UserAgentPreset.DEFAULT -> WebSettings.getDefaultUserAgent(webView.context)
         }
@@ -192,10 +281,44 @@ class WebViewEngine(
                 view: WebView?,
                 request: WebResourceRequest?
             ): WebResourceResponse? {
+                // NOTE: Runs on Chromium IO background thread — never access UI or WebView methods directly.
                 val reqUrl = request?.url?.toString() ?: return null
                 val host = request.url?.host.orEmpty().lowercase()
                 val prefs = preferencesProvider()
                 val isMainFrame = request.isForMainFrame
+
+                if (isMainFrame) {
+                    val adultCheck = AdultContentProtectionEngine.checkUrl(reqUrl, prefs.adultContentProtectionEnabled)
+                    if (adultCheck.isBlocked) {
+                        callbacks.onAdultContentBlocked(reqUrl, adultCheck.domain, adultCheck.category)
+                        return emptyBlockedResponse()
+                    }
+
+                    val lockState = websiteLockController.getState(tabId)
+                    if (lockState.isLocked || prefs.phishingProtectionEnabled) {
+                        val decision = websiteLockController.evaluateTopLevelNavigation(
+                            tabId = tabId,
+                            currentUrl = lockState.lockedOrigin?.displayOrigin ?: reqUrl,
+                            destinationUrl = reqUrl,
+                            hasUserGesture = request.hasGesture(),
+                            isRedirect = request.isRedirect,
+                            isNewWindowRequest = false,
+                            prefs = prefs,
+                            adBlocker = adBlocker
+                        )
+                        when (decision) {
+                            is NavigationDecision.BlockByWebsiteLock -> {
+                                callbacks.onNavigationBlockedByLock(decision.destinationUrl, decision.destinationDomain, decision.reason)
+                                return emptyBlockedResponse()
+                            }
+                            is NavigationDecision.BlockMalicious -> {
+                                callbacks.onMaliciousBlocked(decision.destinationDomain, decision.reason)
+                                return emptyBlockedResponse()
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
 
                 if (!isMainFrame && prefs.aiContentFilterBetaEnabled && AiContentFilter.isSuspectedAiSlopDomain(host)) {
                     val entry = NetworkLogEntry(
@@ -209,28 +332,22 @@ class WebViewEngine(
                     )
                     callbacks.onBlockedRequest(entry)
                     callbacks.onAiBlocksRemoved(1)
-                    return WebResourceResponse("text/plain", "utf-8", 204, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                    return emptyBlockedResponse()
                 }
 
-                if (!isMainFrame && prefs.adBlockerEnabled && adBlocker.shouldBlock(reqUrl, host)) {
+                if (!isMainFrame && prefs.adBlockerEnabled && (adBlocker.shouldBlock(reqUrl, host) || YouTubeCompatibilityManager.shouldBlockYouTubeRequest(reqUrl, host))) {
+                    val isYt = YouTubeCompatibilityManager.isYouTubeDomain(host)
                     val entry = NetworkLogEntry(
                         id = ++networkIdSeq,
                         url = reqUrl,
                         host = host,
                         method = request.method ?: "GET",
-                        resourceType = if (reqUrl.contains(".js")) "script" else if (reqUrl.contains(".css")) "stylesheet" else "tracker",
+                        resourceType = if (isYt) "youtube_ad" else if (reqUrl.contains(".js")) "script" else "tracker",
                         blocked = true,
-                        reason = adBlocker.classifyBlockReason(host)
+                        reason = if (isYt) "YouTube Ad" else adBlocker.classifyBlockReason(host)
                     )
                     callbacks.onBlockedRequest(entry)
-                    return WebResourceResponse(
-                        "text/plain",
-                        "utf-8",
-                        204,
-                        "Blocked",
-                        emptyMap(),
-                        ByteArrayInputStream(ByteArray(0))
-                    )
+                    return emptyBlockedResponse()
                 }
 
                 callbacks.onNetworkRequest(
@@ -254,23 +371,76 @@ class WebViewEngine(
 
                 val prefs = preferencesProvider()
                 val raw = uri.toString()
-                if (prefs.urlTrackingStripperEnabled) {
-                    val cleaned = UrlTrackingStripper.strip(raw)
-                    if (cleaned != raw) {
-                        loadUrl(cleaned)
+
+                // 1. 18+ Protection Check
+                val adultCheck = AdultContentProtectionEngine.checkUrl(raw, prefs.adultContentProtectionEnabled)
+                if (adultCheck.isBlocked) {
+                    callbacks.onAdultContentBlocked(raw, adultCheck.domain, adultCheck.category)
+                    return true
+                }
+
+                // 2. Website Lock, Malicious & Redirect Guard
+                val currentPageUrl = view?.url.orEmpty()
+                val decision = websiteLockController.evaluateTopLevelNavigation(
+                    tabId = tabId,
+                    currentUrl = currentPageUrl,
+                    destinationUrl = raw,
+                    hasUserGesture = request.hasGesture(),
+                    isRedirect = request.isRedirect,
+                    isNewWindowRequest = false,
+                    prefs = prefs,
+                    adBlocker = adBlocker
+                )
+                when (decision) {
+                    is NavigationDecision.BlockByWebsiteLock -> {
+                        callbacks.onNavigationBlockedByLock(decision.destinationUrl, decision.destinationDomain, decision.reason)
                         return true
                     }
+                    is NavigationDecision.BlockPopupOrRedirect -> {
+                        callbacks.onPopupOrRedirectBlocked(decision.destinationUrl, decision.destinationDomain, decision.reason, decision.isExternalAsk)
+                        return true
+                    }
+                    is NavigationDecision.BlockMalicious -> {
+                        callbacks.onMaliciousBlocked(decision.destinationDomain, decision.reason)
+                        return true
+                    }
+                    NavigationDecision.Allow -> Unit
+                }
+
+                // 3. URL Tracking Stripper & SafeSearch / Restricted Mode
+                var processed = if (prefs.urlTrackingStripperEnabled) UrlTrackingStripper.strip(raw) else raw
+                processed = AdultContentProtectionEngine.applySafeSearchAndRestrictedMode(
+                    processed,
+                    prefs.adultContentProtectionEnabled,
+                    prefs.adultSafeSearchEnabled
+                )
+                if (processed != raw) {
+                    loadUrl(processed)
+                    return true
                 }
                 return false
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 val safeUrl = url.orEmpty()
+                pageLoadStartMs = SystemClock.elapsedRealtime()
                 callbacks.onPageStarted(safeUrl)
                 callbacks.onHistoryChanged(webView.canGoBack(), webView.canGoForward())
                 val prefs = preferencesProvider()
+
+                val lockState = websiteLockController.getState(tabId)
+                if (lockState.isLocked && lockState.lockedOrigin != null) {
+                    webView.evaluateJavascript(
+                        WebsiteLockController.buildLockedTabDomGuardScript(lockState.lockedOrigin),
+                        null
+                    )
+                }
+
                 if (isGhost) {
                     webView.evaluateJavascript(PrivacyScripts.ZERO_TRACE_GHOST_SCRIPT, null)
+                }
+                if (prefs.forceHardwareLockdownEnabled || isGhost || prefs.stealthOnionModeEnabled) {
+                    webView.evaluateJavascript(PrivacyScripts.FORCE_HARDWARE_AND_IDENTITY_LOCKDOWN_SCRIPT, null)
                 }
                 if (isGhost || prefs.stealthOnionModeEnabled) {
                     webView.evaluateJavascript(PrivacyScripts.STEALTH_IDENTITY_DEVICE_SHIELD_SCRIPT, null)
@@ -286,11 +456,19 @@ class WebViewEngine(
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 val safeUrl = url.orEmpty()
+                if (pageLoadStartMs > 0L) {
+                    networkOptimizationEngine.recordPageLoadDuration(SystemClock.elapsedRealtime() - pageLoadStartMs)
+                }
                 val title = view?.title.orEmpty().ifBlank { OmniboxIntelligence.extractHost(safeUrl) }
                 val prefs = preferencesProvider()
                 val host = OmniboxIntelligence.extractHost(safeUrl)
 
-                // Inject privacy cosmetic filter & cookie popup auto-reject
+                AdultContentProtectionEngine.applySafeSearchAndRestrictedMode(
+                    safeUrl,
+                    prefs.adultContentProtectionEnabled,
+                    prefs.adultSafeSearchEnabled
+                )
+
                 if (prefs.adBlockerEnabled && prefs.cosmeticFilteringEnabled) {
                     webView.evaluateJavascript(PrivacyScripts.COSMETIC_AD_FILTER_SCRIPT, null)
                 }
@@ -307,16 +485,24 @@ class WebViewEngine(
                     webView.evaluateJavascript(PrivacyScripts.SMART_DARK_MODE_SCRIPT, null)
                 }
 
-                // Inject per-site zapped element rules
                 val zapped = zappedSelectorsProvider(host)
                 if (zapped.isNotEmpty()) {
                     webView.evaluateJavascript(PrivacyScripts.buildCustomHideCssScript(zapped), null)
                 }
 
+                if (prefs.adBlockerEnabled && YouTubeCompatibilityManager.isYouTubeDomain(host)) {
+                    val css = YouTubeCompatibilityManager.YOUTUBE_AD_BLOCK_CSS.replace("\n", " ")
+                    webView.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='$css';document.documentElement.appendChild(s);})();", null)
+                    webView.evaluateJavascript(YouTubeCompatibilityManager.YOUTUBE_AD_SKIP_SCRIPT, null)
+                }
+
                 injectUserscriptsForStage(safeUrl, "document-end")
                 injectUserscriptsForStage(safeUrl, "document-idle")
 
-                // Capture SSL certificate info
+                webView.evaluateJavascript(PerformanceAndGamingMonitor.PROBE_GRAPHICS_CAPABILITIES_SCRIPT) { json ->
+                    callbacks.onGraphicsCapabilitiesProbed(json)
+                }
+
                 val cert = view?.certificate
                 val sslInfo = if (safeUrl.startsWith("https://")) {
                     val fmt = SimpleDateFormat("dd MMM yyyy", Locale.US)
@@ -338,7 +524,6 @@ class WebViewEngine(
                         protocolNote = "HTTP (Not Secure)"
                     )
                 }
-                // Durably flush unified session cookies to encrypted disk so logins persist across all search engines
                 if (!isGhost && prefs.keepUnifiedSessionsEnabled) {
                     CookieManager.getInstance().flush()
                 }
@@ -348,8 +533,18 @@ class WebViewEngine(
             }
 
             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
-                // Strict security default: always cancel invalid SSL certificates.
+                // Strict security default: always cancel untrusted SSL certificates and notify UI cleanly.
                 handler?.cancel()
+                val host = error?.url?.let { OmniboxIntelligence.extractHost(it) }.orEmpty().ifBlank { "this website" }
+                callbacks.onSslError(host, "Untrusted or invalid SSL certificate (code ${error?.primaryError ?: -1}). Connection blocked for your safety.")
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                val crashed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    detail?.didCrash() == true
+                } else true
+                callbacks.onRendererCrashed(crashed)
+                return true
             }
         }
 
@@ -384,12 +579,11 @@ class WebViewEngine(
                 val hitResult = view?.hitTestResult
                 val extra = hitResult?.extra
                 if (!extra.isNullOrBlank() && (extra.startsWith("http://") || extra.startsWith("https://"))) {
-                    callbacks.onOpenNewTab(extra)
+                    callbacks.onWindowOpenRequested(extra, isUserGesture)
                     return false
                 }
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                 val targetContext = view?.context ?: return false
-                // Lightweight throwaway WebView to extract JS window.open / OAuth 2.0 popup URLs securely
                 var popupHandled = false
                 val tempWebView = WebView(targetContext).apply {
                     settings.javaScriptEnabled = false
@@ -401,7 +595,7 @@ class WebViewEngine(
                             val popupUrl = request?.url?.toString().orEmpty()
                             if (!popupHandled && (popupUrl.startsWith("https://") || popupUrl.startsWith("http://"))) {
                                 popupHandled = true
-                                callbacks.onOpenNewTab(popupUrl)
+                                callbacks.onWindowOpenRequested(popupUrl, isUserGesture)
                             }
                             runCatching { popupView?.destroy() }
                             return true
@@ -417,7 +611,6 @@ class WebViewEngine(
             }
 
             override fun onPermissionRequest(request: PermissionRequest?) {
-                // Deny sensitive hardware permissions by default unless explicitly granted via site settings
                 request?.deny()
             }
 
@@ -428,8 +621,8 @@ class WebViewEngine(
                 callback?.invoke(origin, false, false)
             }
 
-            override fun onShowCustomView(view: android.view.View?, callback: CustomViewCallback?) {
-                callbacks.onEnterFullscreen()
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                callbacks.onEnterFullscreen(view, callback)
             }
 
             override fun onHideCustomView() {
@@ -437,6 +630,15 @@ class WebViewEngine(
             }
         }
     }
+
+    private fun emptyBlockedResponse(): WebResourceResponse = WebResourceResponse(
+        "text/plain",
+        "utf-8",
+        204,
+        "Blocked",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0))
+    )
 
     private fun injectUserscriptsForStage(url: String, stage: String) {
         val scripts = enabledUserscriptsProvider().filter { it.runAt == stage && matchesPattern(url, it.matchPatterns) }
@@ -464,15 +666,22 @@ class WebViewEngine(
 
     override fun loadUrl(url: String) {
         val prefs = preferencesProvider()
-        val stripped = if (prefs.urlTrackingStripperEnabled) UrlTrackingStripper.strip(url) else url
-        val finalUrl = if (prefs.aiContentFilterBetaEnabled) AiContentFilter.enhanceSearchUrlForHumanWeb(stripped) else stripped
+        var target = if (prefs.urlTrackingStripperEnabled) UrlTrackingStripper.strip(url) else url
+        if (prefs.aiContentFilterBetaEnabled) {
+            target = AiContentFilter.enhanceSearchUrlForHumanWeb(target)
+        }
+        target = AdultContentProtectionEngine.applySafeSearchAndRestrictedMode(
+            target,
+            prefs.adultContentProtectionEnabled,
+            prefs.adultSafeSearchEnabled
+        )
         val headers = buildMap {
             if (prefs.globalPrivacyControlEnabled) {
                 put("Sec-GPC", "1")
                 put("DNT", "1")
             }
         }
-        webView.loadUrl(finalUrl, headers)
+        webView.loadUrl(target, headers)
     }
 
     override fun reload() = webView.reload()
@@ -530,6 +739,7 @@ class WebViewEngine(
         }
         webView.onPause()
     }
+
     override fun onResume() = webView.onResume()
 
     override fun destroy() {
@@ -544,6 +754,7 @@ class WebViewEngine(
         }
         webView.removeAllViews()
         (webView.parent as? ViewGroup)?.removeView(webView)
+        contextWrapper.baseContext = contextWrapper.applicationContext
         webView.destroy()
     }
 }

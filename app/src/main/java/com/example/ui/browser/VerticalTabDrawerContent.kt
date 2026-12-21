@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -52,6 +53,7 @@ fun VerticalTabDrawerContent(
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: (Boolean) -> Unit,
+    onOpenFullSwitcher: () -> Unit,
     onOpenArcade: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -155,6 +157,23 @@ fun VerticalTabDrawerContent(
                             }
                         }
                     }
+                }
+            }
+
+            Surface(
+                onClick = { onDismiss(); onOpenFullSwitcher() },
+                shape = RoundedCornerShape(12.dp),
+                color = tokens.elevatedSurface,
+                border = BorderStroke(0.6.dp, tokens.hairlineBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Outlined.GridView, contentDescription = null, tint = tokens.primaryAccent, modifier = Modifier.size(18.dp))
+                    Text("Workspaces & Full Tab Grid", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
                 }
             }
 

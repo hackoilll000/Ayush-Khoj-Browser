@@ -14,10 +14,12 @@ class AdBlockerEngine {
 
     private val exactBlockedDomains = ConcurrentHashMap.newKeySet<String>()
     private val trackerDomains = ConcurrentHashMap.newKeySet<String>()
+    private val maliciousDomains = ConcurrentHashMap.newKeySet<String>()
     private val whitelistedHosts = ConcurrentHashMap.newKeySet<String>()
     private val blockedKeywords = listOf(
         "/ads/", "/adserver", "/adservice", "/pagead/", "/doubleclick",
         "analytics.js", "gtag/js", "fbevents.js", "pixel.gif", "tracking.js",
+        "telemetry.js", "beacon.js", "1x1.gif", "/pixel?", "collect?v=",
         "popunder", "syndication.exoclick", "adsystem.com", "taboola.com"
     )
 
@@ -53,10 +55,39 @@ class AdBlockerEngine {
             "sc-static.net", "ct.pinterest.com", "px.ads.linkedin.com", "snap.licdn.com",
             "mc.yandex.ru", "statcounter.com", "histats.com", "omtrdc.net", "demdex.net"
         )
+        val coreMalware = listOf(
+            "coinhive.com", "coin-hive.com", "jsecoin.com", "cryptoloot.pro",
+            "authedmine.com", "malware-traffic-analysis.net", "testsafebrowsing.appspot.com",
+            "download-free-cracked-apk.com", "fake-system-cleaner-warning.com",
+            "urgent-security-patch-alert.xyz", "win-prize-giftcard-claim.top"
+        )
         exactBlockedDomains.addAll(coreAds)
         trackerDomains.addAll(coreTrackers)
         exactBlockedDomains.addAll(coreTrackers)
+        maliciousDomains.addAll(coreMalware)
+        exactBlockedDomains.addAll(coreMalware)
         activeRuleCount = exactBlockedDomains.size + blockedKeywords.size
+    }
+
+    fun isMaliciousHost(host: String): Boolean {
+        val clean = normalizeHost(host)
+        if (clean.isEmpty() || whitelistedHosts.contains(clean)) return false
+        var candidate = clean
+        while (true) {
+            if (maliciousDomains.contains(candidate)) return true
+            val dot = candidate.indexOf('.')
+            if (dot < 0 || dot >= candidate.length - 1) break
+            candidate = candidate.substring(dot + 1)
+        }
+        return false
+    }
+
+    fun syncWhitelistedDomains(domains: Collection<String>) {
+        whitelistedHosts.clear()
+        domains.forEach { d ->
+            val clean = normalizeHost(d)
+            if (clean.isNotEmpty()) whitelistedHosts.add(clean)
+        }
     }
 
     fun setWhitelisted(host: String, whitelisted: Boolean) {
@@ -88,6 +119,7 @@ class AdBlockerEngine {
         val cleanHost = normalizeHost(host)
         var candidate = cleanHost
         while (true) {
+            if (maliciousDomains.contains(candidate)) return "Malicious"
             if (trackerDomains.contains(candidate)) return "Tracker"
             if (exactBlockedDomains.contains(candidate)) return "Ad Domain"
             val dot = candidate.indexOf('.')

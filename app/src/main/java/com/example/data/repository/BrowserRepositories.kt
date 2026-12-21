@@ -9,6 +9,7 @@ import com.example.data.local.dao.HistoryDao
 import com.example.data.local.dao.SearchEngineDao
 import com.example.data.local.dao.SitePermissionDao
 import com.example.data.local.dao.UserscriptDao
+import com.example.data.local.dao.WebsiteExceptionDao
 import com.example.data.local.dao.WorkspaceDao
 import com.example.data.local.entity.AdFilterListEntity
 import com.example.data.local.entity.BookmarkEntity
@@ -18,6 +19,7 @@ import com.example.data.local.entity.HistoryEntity
 import com.example.data.local.entity.SearchEngineEntity
 import com.example.data.local.entity.SitePermissionEntity
 import com.example.data.local.entity.UserscriptEntity
+import com.example.data.local.entity.WebsiteExceptionEntity
 import com.example.data.local.entity.WorkspaceEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -87,7 +89,11 @@ class DownloadRepository(private val dao: DownloadDao) {
         dao.updateStatus(id, status, error)
     suspend fun update(download: DownloadEntity) = dao.update(download)
     suspend fun delete(id: Long) = dao.deleteById(id)
+    suspend fun deleteMany(ids: List<Long>) = dao.deleteByIds(ids)
+    suspend fun setFavorite(id: Long, favorite: Boolean) = dao.setFavorite(id, favorite)
+    suspend fun renameFile(id: Long, newName: String, newPath: String) = dao.updateFileNameAndPath(id, newName, newPath)
     suspend fun clearCompleted() = dao.clearCompleted()
+    suspend fun clearAll() = dao.clearAll()
 }
 
 class SearchEngineRepository(private val dao: SearchEngineDao) {
@@ -128,6 +134,14 @@ class AdFilterListRepository(private val dao: AdFilterListDao) {
     suspend fun deleteCustom(id: Long) = dao.deleteCustom(id)
 }
 
+class WebsiteExceptionRepository(private val dao: WebsiteExceptionDao) {
+    val allExceptions: Flow<List<WebsiteExceptionEntity>> = dao.observeAll()
+    suspend fun getForDomain(domain: String): WebsiteExceptionEntity? = dao.getForDomain(domain)
+    suspend fun upsert(exception: WebsiteExceptionEntity) = dao.upsert(exception)
+    suspend fun deleteForDomain(domain: String) = dao.deleteByDomain(domain)
+    suspend fun clearAll() = dao.clearAll()
+}
+
 class BrowserRepositoryHub(database: BrowserDatabase) {
     val bookmarks = BookmarkRepository(database.bookmarkDao())
     val history = HistoryRepository(database.historyDao())
@@ -138,4 +152,5 @@ class BrowserRepositoryHub(database: BrowserDatabase) {
     val userscripts = UserscriptRepository(database.userscriptDao())
     val sitePermissions = SitePermissionRepository(database.sitePermissionDao())
     val adFilterLists = AdFilterListRepository(database.adFilterListDao())
+    val websiteExceptions = WebsiteExceptionRepository(database.websiteExceptionDao())
 }

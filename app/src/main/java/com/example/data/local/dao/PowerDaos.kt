@@ -11,6 +11,7 @@ import com.example.data.local.entity.DownloadEntity
 import com.example.data.local.entity.SearchEngineEntity
 import com.example.data.local.entity.SitePermissionEntity
 import com.example.data.local.entity.UserscriptEntity
+import com.example.data.local.entity.WebsiteExceptionEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -39,8 +40,20 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM downloads WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("UPDATE downloads SET isFavorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: Long, favorite: Boolean)
+
+    @Query("UPDATE downloads SET fileName = :newName, savePath = :newPath WHERE id = :id")
+    suspend fun updateFileNameAndPath(id: Long, newName: String, newPath: String)
+
     @Query("DELETE FROM downloads WHERE status = 'completed'")
     suspend fun clearCompleted()
+
+    @Query("DELETE FROM downloads")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -152,4 +165,22 @@ interface AdFilterListDao {
 
     @Query("DELETE FROM ad_filter_lists WHERE id = :id AND isBuiltIn = 0")
     suspend fun deleteCustom(id: Long)
+}
+
+@Dao
+interface WebsiteExceptionDao {
+    @Query("SELECT * FROM website_exceptions ORDER BY domain ASC")
+    fun observeAll(): Flow<List<WebsiteExceptionEntity>>
+
+    @Query("SELECT * FROM website_exceptions WHERE domain = :domain LIMIT 1")
+    suspend fun getForDomain(domain: String): WebsiteExceptionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(exception: WebsiteExceptionEntity)
+
+    @Query("DELETE FROM website_exceptions WHERE domain = :domain")
+    suspend fun deleteByDomain(domain: String)
+
+    @Query("DELETE FROM website_exceptions")
+    suspend fun clearAll()
 }

@@ -30,6 +30,11 @@ data class DownloadEntity(
     val errorMessage: String? = null,
     val sha256Checksum: String? = null,
     val retryCount: Int = 0,
+    val isFavorite: Boolean = false,
+    val isPrivate: Boolean = true,
+    val mediaWidth: Int = 0,
+    val mediaHeight: Int = 0,
+    val sourcePageUrl: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null
 )
@@ -119,3 +124,16 @@ data class AdFilterListEntity(
     val ruleCount: Int = 0,
     val lastUpdatedAt: Long = 0L
 )
+
+/**
+ * Trusted domain exceptions for Popup Blocker, Redirect Protection, and External Navigation.
+ */
+@Entity(tableName = "website_exceptions")
+data class WebsiteExceptionEntity(
+    @PrimaryKey val domain: String,
+    val allowPopups: Boolean = false,
+    val allowRedirects: Boolean = false,
+    val allowExternalNavigation: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+

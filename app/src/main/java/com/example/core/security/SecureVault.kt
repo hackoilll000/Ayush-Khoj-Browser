@@ -99,6 +99,30 @@ class SecureVault(context: Context) {
         removeSecret(KEY_PIN_HASH)
     }
 
+    fun saveAdultPin(pin: String) {
+        require(pin.length >= 4) { "Guardian PIN must be at least 4 digits" }
+        val salt = ByteArray(16).also { secureRandom.nextBytes(it) }
+        val hash = pbkdf2(pin, salt)
+        putSecret(KEY_ADULT_PIN_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
+        putSecret(KEY_ADULT_PIN_HASH, Base64.encodeToString(hash, Base64.NO_WRAP))
+    }
+
+    fun hasAdultPin(): Boolean = getSecret(KEY_ADULT_PIN_HASH) != null && getSecret(KEY_ADULT_PIN_SALT) != null
+
+    fun verifyAdultPin(pin: String): Boolean {
+        val saltB64 = getSecret(KEY_ADULT_PIN_SALT) ?: return false
+        val expectedB64 = getSecret(KEY_ADULT_PIN_HASH) ?: return false
+        val salt = Base64.decode(saltB64, Base64.NO_WRAP)
+        val expected = Base64.decode(expectedB64, Base64.NO_WRAP)
+        val actual = pbkdf2(pin, salt)
+        return constantTimeEquals(expected, actual)
+    }
+
+    fun clearAdultPin() {
+        removeSecret(KEY_ADULT_PIN_SALT)
+        removeSecret(KEY_ADULT_PIN_HASH)
+    }
+
     fun clearAll() {
         prefs.edit().clear().apply()
     }
@@ -123,5 +147,7 @@ class SecureVault(context: Context) {
         private const val GCM_TAG_BITS = 128
         private const val KEY_PIN_SALT = "vault_pin_salt"
         private const val KEY_PIN_HASH = "vault_pin_hash"
+        private const val KEY_ADULT_PIN_SALT = "adult_pin_salt"
+        private const val KEY_ADULT_PIN_HASH = "adult_pin_hash"
     }
 }

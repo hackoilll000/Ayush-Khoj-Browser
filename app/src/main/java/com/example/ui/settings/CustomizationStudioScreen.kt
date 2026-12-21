@@ -44,6 +44,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,6 +72,7 @@ import com.example.core.config.ThemePreset
 import com.example.core.config.ToolbarDensity
 import com.example.core.config.ToolbarLayoutMode
 import com.example.core.config.UiDensityMode
+import com.example.core.preferences.PrefKeys
 import com.example.ui.browser.BrowserUiState
 import com.example.ui.browser.BrowserViewModel
 import com.example.ui.components.GlassCard
@@ -296,6 +298,7 @@ fun CustomizationStudioScreen(
                             val active = prefs.accentHex.equals(sw.hex, true)
                             Box(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .size(40.dp)
                                     .clip(CircleShape)
                                     .background(sw.color)
@@ -356,7 +359,7 @@ fun CustomizationStudioScreen(
                         viewModel.selectAccent(hex)
                     }
                     StudioToggleRow("Dynamic Gradient Accents", "Blend primary accent with complementary glow", prefs.dynamicGradientEnabled) {
-                        viewModel.togglePref("dynamic_gradient_enabled", it)
+                        viewModel.togglePref(PrefKeys.DYNAMIC_GRADIENT, it)
                     }
                 }
             }
@@ -368,15 +371,12 @@ fun CustomizationStudioScreen(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SmallPillChip("Top Bar", prefs.toolbarAtTop) { viewModel.togglePref("toolbar_at_top", true) }
+                        SmallPillChip("Top Bar", prefs.toolbarAtTop) { viewModel.selectDockLayoutMode(toolbarAtTop = true, floatingDock = false) }
                         SmallPillChip("Bottom Nav", !prefs.toolbarAtTop && !prefs.floatingBottomDock) {
-                            viewModel.togglePref("toolbar_at_top", false)
-                            viewModel.togglePref("floating_bottom_dock", false)
+                            viewModel.selectDockLayoutMode(toolbarAtTop = false, floatingDock = false)
                         }
                         SmallPillChip("Floating Pill", !prefs.toolbarAtTop && prefs.floatingBottomDock) {
-                            viewModel.togglePref("toolbar_at_top", false)
-                            viewModel.togglePref("floating_bottom_dock", true)
-                            viewModel.selectToolbarLayout(ToolbarLayoutMode.FLOATING_PILL)
+                            viewModel.selectDockLayoutMode(toolbarAtTop = false, floatingDock = true)
                         }
                     }
                     StudioToggleRow(
@@ -384,7 +384,7 @@ fun CustomizationStudioScreen(
                         subtitle = "Enable slide-in sidebar drawer for fast tab switching",
                         checked = prefs.verticalTabDrawerEnabled
                     ) {
-                        viewModel.togglePref("vertical_tab_drawer_enabled", it)
+                        viewModel.togglePref(PrefKeys.VERTICAL_TAB_DRAWER, it)
                     }
                     StudioToggleRow(
                         title = "Split-Screen Dual View (BETA)",
@@ -407,12 +407,18 @@ fun CustomizationStudioScreen(
                             viewModel.selectTabSwitcherStyle(TabSwitcherStyle.VERTICAL_LIST)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         ToolbarDensity.entries.forEach { d ->
                             SmallPillChip(d.label, prefs.toolbarDensity == d) { viewModel.selectToolbarDensity(d) }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         listOf(3, 4, 5).forEach { cols ->
                             SmallPillChip("$cols Columns", prefs.speedDialColumns == cols) { viewModel.setSpeedDialColumns(cols) }
                         }
@@ -430,7 +436,7 @@ fun CustomizationStudioScreen(
                         BrowserFontPreset.entries.forEach { fp ->
                             SmallPillChip(
                                 text = fp.label,
-                                selected = prefs.customFontPath.isBlank() && prefs.fontPreset == fp,
+                                selected = prefs.customFontPath.orEmpty().isBlank() && prefs.fontPreset == fp,
                                 onClick = {
                                     viewModel.clearCustomFont()
                                     viewModel.selectFont(fp)
@@ -449,9 +455,10 @@ fun CustomizationStudioScreen(
                         ) {
                             Icon(Icons.Outlined.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (prefs.customFontPath.isNotBlank()) "Font: ${File(prefs.customFontPath).name.take(16)}" else "Import .ttf / .otf")
+                            val cPath = prefs.customFontPath
+                            Text(if (!cPath.isNullOrBlank()) "Font: ${File(cPath).name.take(16)}" else "Import .ttf / .otf")
                         }
-                        if (prefs.customFontPath.isNotBlank()) {
+                        if (!prefs.customFontPath.isNullOrBlank()) {
                             OutlinedButton(onClick = viewModel::clearCustomFont) { Text("Reset") }
                         }
                     }
@@ -502,25 +509,31 @@ fun CustomizationStudioScreen(
                     StudioSliderRow("Global Corner Radius", "${prefs.cornerRadiusDp.toInt()} dp", prefs.cornerRadiusDp, 0f..28f, viewModel::setCornerRadius)
                     StudioSliderRow("Surface Glass Opacity", "${(prefs.glassOpacity * 100).toInt()}%", prefs.glassOpacity, 0.35f..1.0f, viewModel::setGlassOpacity)
                     Text("UI Density", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         UiDensityMode.entries.forEach { mode ->
                             SmallPillChip(mode.label, prefs.uiDensityMode == mode) { viewModel.selectUiDensityMode(mode) }
                         }
                     }
                     Text("Animation Speed", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         AnimationSpeedPreset.entries.forEach { speed ->
                             SmallPillChip(speed.label, prefs.animationSpeed == speed) { viewModel.selectAnimationSpeed(speed) }
                         }
                     }
                     StudioToggleRow("Reduced Motion", "Disable spring bounce & heavy transitions", prefs.reducedMotion) {
-                        viewModel.togglePref("reduced_motion", it)
+                        viewModel.togglePref(PrefKeys.REDUCED_MOTION, it)
                     }
                     StudioToggleRow("Ambient Glow", "Subtle radial glow behind brand emblem", prefs.spotlightGlowEnabled) {
-                        viewModel.togglePref("spotlight_glow_enabled", it)
+                        viewModel.togglePref(PrefKeys.SPOTLIGHT_GLOW, it)
                     }
                     StudioToggleRow("Monochrome Shortcut Icons", "Neutral minimalist tile accents", prefs.monochromeEngineBadges) {
-                        viewModel.togglePref("monochrome_engine_badges", it)
+                        viewModel.togglePref(PrefKeys.MONO_BADGES, it)
                     }
                 }
             }
@@ -635,7 +648,11 @@ private fun StudioToggleRow(
     val tokens = LocalAetherTokens.current
     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {

@@ -1,10 +1,18 @@
 package com.example.downloads
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
-import android.os.Environment
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.StatFs
+import android.util.Base64
 import android.webkit.MimeTypeMap
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.example.core.config.DownloadCategory
 import com.example.core.config.DownloadStatus
+import com.example.core.preferences.BrowserPreferences
 import com.example.data.local.entity.DownloadEntity
 import com.example.data.repository.DownloadRepository
 import kotlinx.coroutines.CancellationException
@@ -57,15 +65,18 @@ data class DownloadLiveMetrics(
 }
 
 /**
- * Turbo Multi-Stream Parallel HTTP Range Download Manager.
- * Probes servers via HEAD for `Accept-Ranges: bytes` and splits large files (>= 512 KB)
- * across up to 6 concurrent HTTP Range worker coroutines writing into a pre-allocated file.
- * Automatically falls back to resumable single-stream mode when servers disallow range requests.
+ * Private In-App Download Engine:
+ * - Saves ALL downloads strictly into app-private storage (`context.filesDir/AyushKhojDownloads/<category>/`)
+ * - Never writes to public Downloads / Gallery automatically
+ * - Atomic `.part` temp writing + final rename to clean unique file name
+ * - StatFs low-storage pre-check (never silently falls back to external storage)
+ * - Supports HTTP/HTTPS multi-stream Range downloads + `data:` base64/SVG media URLs
  */
 class DownloadEngine(
     private val context: Context,
     private val repository: DownloadRepository,
-    private val client: OkHttpClient
+    private val client: OkHttpClient,
+    private val preferencesProvider: () -> BrowserPreferences = { BrowserPreferences() }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<Long, Job>()
@@ -74,17 +85,43 @@ class DownloadEngine(
     val liveMetrics: StateFlow<Map<Long, DownloadLiveMetrics>> = _liveMetrics.asStateFlow()
 
     companion object {
+        const val PRIVATE_ROOT_DIR = "AyushKhojDownloads"
         const val MAX_PARALLEL_STREAMS = 6
         const val PARALLEL_THRESHOLD_BYTES = 512L * 1024L
         private const val BUFFER_BYTES = 64 * 1024
+        private const val MIN_STORAGE_BUFFER_BYTES = 10L * 1024L * 1024L
+        private const val NOTIF_CHANNEL_ID = "ayushkhoj_downloads"
+    }
+
+    fun getPrivateRootDir(): File = File(context.filesDir, PRIVATE_ROOT_DIR).apply {
+        if (!exists()) mkdirs()
+    }
+
+    fun getPrivateCategoryDir(category: String): File {
+        val safeCat = category.lowercase().replace(Regex("[^a-z0-9_-]"), "_").ifBlank { "other" }
+        return File(getPrivateRootDir(), safeCat).apply { if (!exists()) mkdirs() }
     }
 
     fun guessFileName(url: String, mimeType: String): String {
+        if (url.startsWith("data:", ignoreCase = true)) {
+            val mime = url.substringAfter("data:", "").substringBefore(';').substringBefore(',').lowercase()
+            val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                ?: if (mime.contains("svg")) "svg" else if (mime.contains("png")) "png" else "bin"
+            return "media_${System.currentTimeMillis()}.$ext"
+        }
         val pathSegment = runCatching {
             android.net.Uri.parse(url).lastPathSegment
         }.getOrNull().orEmpty().substringBefore('?').replace(Regex("[^a-zA-Z0-9._-]"), "_")
         if (pathSegment.contains('.') && pathSegment.length > 3) return pathSegment.take(80)
-        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "bin"
+        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType.lowercase())
+            ?: when {
+                mimeType.contains("gif", true) -> "gif"
+                mimeType.contains("webp", true) -> "webp"
+                mimeType.contains("png", true) -> "png"
+                mimeType.contains("jpeg", true) || mimeType.contains("jpg", true) -> "jpg"
+                mimeType.contains("mp4", true) -> "mp4"
+                else -> "bin"
+            }
         return "download_${System.currentTimeMillis()}.$ext"
     }
 
@@ -92,33 +129,58 @@ class DownloadEngine(
         val lower = fileName.lowercase()
         val mime = mimeType.lowercase()
         return when {
-            mime.startsWith("video/") || lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") -> DownloadCategory.VIDEO.id
-            mime.startsWith("audio/") || lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") -> DownloadCategory.AUDIO.id
-            mime.startsWith("image/") || lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".webp") -> DownloadCategory.IMAGE.id
+            mime == "image/gif" || lower.endsWith(".gif") -> DownloadCategory.GIF.id
+            mime.startsWith("video/") || lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".mov") -> DownloadCategory.VIDEO.id
+            mime.startsWith("audio/") || lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") || lower.endsWith(".wav") || lower.endsWith(".ogg") -> DownloadCategory.AUDIO.id
+            mime.startsWith("image/") || lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp") || lower.endsWith(".svg") -> DownloadCategory.IMAGE.id
             lower.endsWith(".apk") -> DownloadCategory.APK.id
-            lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".7z") || lower.endsWith(".tar") -> DownloadCategory.ARCHIVE.id
-            mime.contains("pdf") || lower.endsWith(".pdf") || lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".txt") -> DownloadCategory.DOCUMENT.id
+            lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".7z") || lower.endsWith(".tar") || lower.endsWith(".gz") -> DownloadCategory.ARCHIVE.id
+            mime.contains("pdf") || lower.endsWith(".pdf") || lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".json") || lower.endsWith(".csv") -> DownloadCategory.DOCUMENT.id
             else -> DownloadCategory.OTHER.id
         }
     }
 
-    fun enqueueAndStart(url: String, customFileName: String? = null, mimeType: String = "application/octet-stream") {
+    fun resolveUniqueTargetFile(dir: File, desiredName: String): File {
+        val clean = desiredName.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "file_${System.currentTimeMillis()}.bin" }
+        var candidate = File(dir, clean)
+        val dot = clean.lastIndexOf('.')
+        val base = if (dot > 0) clean.substring(0, dot) else clean
+        val ext = if (dot > 0) clean.substring(dot) else ""
+        var counter = 1
+        while (candidate.exists() || File(dir, "${candidate.name}.part").exists()) {
+            candidate = File(dir, "$base ($counter)$ext")
+            counter++
+        }
+        return candidate
+    }
+
+    fun enqueueAndStart(
+        url: String,
+        customFileName: String? = null,
+        mimeType: String = "application/octet-stream",
+        sourcePageUrl: String = "",
+        mediaWidth: Int = 0,
+        mediaHeight: Int = 0
+    ) {
         scope.launch {
-            val safeName = customFileName?.trim()?.replace(Regex("[^a-zA-Z0-9._ -]"), "_")?.takeIf { it.isNotBlank() }
-                ?: guessFileName(url, mimeType)
-            val category = categorize(safeName, mimeType)
-            val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "AyushKhoj")
-            if (!dir.exists()) dir.mkdirs()
-            val target = File(dir, safeName)
+            val sanitizedCustom = customFileName?.trim()?.replace(Regex("[^a-zA-Z0-9._ -]"), "_")?.takeIf { it.isNotBlank() }
+            val safeNameBase = sanitizedCustom ?: guessFileName(url, mimeType)
+            val category = categorize(safeNameBase, mimeType)
+            val dir = getPrivateCategoryDir(category)
+            val target = resolveUniqueTargetFile(dir, safeNameBase)
 
             val id = repository.enqueue(
                 DownloadEntity(
                     url = url,
-                    fileName = safeName,
+                    fileName = target.name,
                     mimeType = mimeType,
                     category = category,
                     savePath = target.absolutePath,
-                    status = DownloadStatus.QUEUED.id
+                    status = DownloadStatus.QUEUED.id,
+                    isPrivate = true,
+                    mediaWidth = mediaWidth,
+                    mediaHeight = mediaHeight,
+                    sourcePageUrl = sourcePageUrl
                 )
             )
             startDownload(id)
@@ -130,16 +192,34 @@ class DownloadEngine(
         val job = scope.launch {
             val entity = repository.getById(id) ?: return@launch
             try {
-                if (!entity.url.startsWith("https://") && !entity.url.startsWith("http://")) {
-                    repository.updateStatus(id, DownloadStatus.FAILED.id, "Unsupported URL scheme")
+                // Ensure path is strictly inside app-private filesDir
+                val targetFile = File(entity.savePath)
+                require(targetFile.canonicalPath.startsWith(context.filesDir.canonicalPath)) {
+                    "Security error: Refusing non-private download path"
+                }
+                targetFile.parentFile?.mkdirs()
+
+                if (entity.url.startsWith("data:", ignoreCase = true)) {
+                    handleDataUriDownload(entity, targetFile)
                     return@launch
                 }
-                val file = File(entity.savePath)
-                file.parentFile?.mkdirs()
-                repository.updateStatus(id, DownloadStatus.DOWNLOADING.id)
 
-                val existingBytes = if (file.exists() && entity.status == DownloadStatus.PAUSED.id) file.length() else 0L
+                if (!entity.url.startsWith("https://") && !entity.url.startsWith("http://")) {
+                    repository.updateStatus(id, DownloadStatus.FAILED.id, "Unsupported URL scheme")
+                    maybeNotify(entity.fileName, "Unsupported URL scheme", false)
+                    return@launch
+                }
+
+                repository.updateStatus(id, DownloadStatus.DOWNLOADING.id)
+                val partFile = File("${targetFile.absolutePath}.part")
+                val existingBytes = if (partFile.exists() && entity.status == DownloadStatus.PAUSED.id) partFile.length() else 0L
                 val probe = if (existingBytes == 0L) probeServer(entity.url) else ProbeResult(false, -1L)
+
+                if (!hasEnoughPrivateStorage(probe.contentLength)) {
+                    repository.updateStatus(id, DownloadStatus.FAILED.id, "Insufficient private app storage space")
+                    maybeNotify(entity.fileName, "Insufficient device storage", false)
+                    return@launch
+                }
 
                 val finalDownloaded = if (probe.supportsRanges && probe.contentLength >= PARALLEL_THRESHOLD_BYTES) {
                     val streams = when {
@@ -147,26 +227,42 @@ class DownloadEngine(
                         probe.contentLength >= 2L * 1024 * 1024 -> 4
                         else -> 2
                     }
-                    downloadParallel(id, entity.url, file, probe.contentLength, streams)
+                    downloadParallel(id, entity.url, partFile, probe.contentLength, streams)
                 } else {
-                    downloadSingleStream(id, entity.url, file, existingBytes)
+                    downloadSingleStream(id, entity.url, partFile, existingBytes)
                 }
 
-                val sha256 = computeSha256(file)
-                repository.update(
-                    entity.copy(
-                        downloadedBytes = finalDownloaded,
-                        totalBytes = if (probe.contentLength > 0) probe.contentLength else finalDownloaded,
-                        status = DownloadStatus.COMPLETED.id,
-                        sha256Checksum = sha256,
-                        completedAt = System.currentTimeMillis(),
-                        errorMessage = null
-                    )
+                // Atomic move `.part` -> final path
+                if (targetFile.exists()) targetFile.delete()
+                if (!partFile.renameTo(targetFile)) {
+                    partFile.copyTo(targetFile, overwrite = true)
+                    partFile.delete()
+                }
+
+                val sha256 = computeSha256(targetFile)
+                val resolvedMime = if (entity.mimeType == "application/octet-stream" && !probe.contentType.isNullOrBlank()) {
+                    probe.contentType
+                } else {
+                    entity.mimeType
+                }
+                val resolvedCat = categorize(targetFile.name, resolvedMime)
+                val completed = entity.copy(
+                    mimeType = resolvedMime,
+                    category = resolvedCat,
+                    downloadedBytes = finalDownloaded,
+                    totalBytes = if (probe.contentLength > 0) probe.contentLength else finalDownloaded,
+                    status = DownloadStatus.COMPLETED.id,
+                    sha256Checksum = sha256,
+                    completedAt = System.currentTimeMillis(),
+                    errorMessage = null
                 )
+                repository.update(completed)
+                maybeNotify(completed.fileName, "Saved safely in Private Library", true)
             } catch (_: CancellationException) {
                 repository.updateStatus(id, DownloadStatus.PAUSED.id)
             } catch (e: Exception) {
                 repository.updateStatus(id, DownloadStatus.FAILED.id, e.message ?: "Download failed")
+                maybeNotify(entity.fileName, e.message ?: "Download failed", false)
             } finally {
                 activeJobs.remove(id)
                 _liveMetrics.update { it - id }
@@ -175,15 +271,150 @@ class DownloadEngine(
         activeJobs[id] = job
     }
 
-    private data class ProbeResult(val supportsRanges: Boolean, val contentLength: Long)
+    private suspend fun handleDataUriDownload(entity: DownloadEntity, targetFile: File) {
+        repository.updateStatus(entity.id, DownloadStatus.DOWNLOADING.id)
+        val raw = entity.url
+        val meta = raw.substringAfter("data:", "").substringBefore(',')
+        val payload = raw.substringAfter(',', "")
+        val bytes = if (meta.contains(";base64", ignoreCase = true)) {
+            Base64.decode(payload, Base64.DEFAULT)
+        } else {
+            java.net.URLDecoder.decode(payload, "UTF-8").toByteArray(Charsets.UTF_8)
+        }
+        if (!hasEnoughPrivateStorage(bytes.size.toLong())) {
+            repository.updateStatus(entity.id, DownloadStatus.FAILED.id, "Insufficient private storage")
+            return
+        }
+        val partFile = File("${targetFile.absolutePath}.part")
+        partFile.writeBytes(bytes)
+        partFile.renameTo(targetFile)
+        val sha256 = computeSha256(targetFile)
+        repository.update(
+            entity.copy(
+                downloadedBytes = bytes.size.toLong(),
+                totalBytes = bytes.size.toLong(),
+                status = DownloadStatus.COMPLETED.id,
+                sha256Checksum = sha256,
+                completedAt = System.currentTimeMillis(),
+                errorMessage = null
+            )
+        )
+        maybeNotify(entity.fileName, "Saved safely in Private Library", true)
+    }
+
+    fun hasEnoughPrivateStorage(expectedBytes: Long): Boolean = runCatching {
+        val stat = StatFs(context.filesDir.absolutePath)
+        val avail = stat.availableBytes
+        val needed = (if (expectedBytes > 0L) expectedBytes else 0L) + MIN_STORAGE_BUFFER_BYTES
+        avail > needed
+    }.getOrDefault(true)
+
+    fun getPrivateStorageUsageBytes(): Long = calculateDirSize(getPrivateRootDir())
+
+    fun getDownloadCacheBytes(): Long {
+        val partBytes = getPrivateRootDir().walkTopDown().filter { it.isFile && it.name.endsWith(".part") }.sumOf { it.length() }
+        val httpCache = File(context.cacheDir, "http_cache")
+        return partBytes + calculateDirSize(httpCache)
+    }
+
+    fun clearDownloadCache(): Long {
+        var cleared = 0L
+        getPrivateRootDir().walkTopDown().filter { it.isFile && it.name.endsWith(".part") }.forEach { part ->
+            val len = part.length()
+            if (part.delete()) cleared += len
+        }
+        val httpCache = File(context.cacheDir, "http_cache")
+        if (httpCache.exists()) {
+            val len = calculateDirSize(httpCache)
+            if (httpCache.deleteRecursively()) cleared += len
+        }
+        return cleared
+    }
+
+    suspend fun syncMissingFiles(items: List<DownloadEntity>): Int {
+        var missingCount = 0
+        items.filter { it.status == DownloadStatus.COMPLETED.id }.forEach { dl ->
+            val f = File(dl.savePath)
+            if (!f.exists() || f.length() == 0L) {
+                missingCount++
+                repository.updateStatus(dl.id, DownloadStatus.FAILED.id, "File missing or corrupted on disk")
+            }
+        }
+        return missingCount
+    }
+
+    suspend fun renameDownload(item: DownloadEntity, newNameRaw: String): Result<String> = runCatching {
+        val cleanName = newNameRaw.trim().replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+        require(cleanName.isNotBlank()) { "Filename cannot be empty" }
+        val oldFile = File(item.savePath)
+        val dir = oldFile.parentFile ?: getPrivateCategoryDir(item.category)
+        val uniqueTarget = resolveUniqueTargetFile(dir, cleanName)
+        if (oldFile.exists()) {
+            if (!oldFile.renameTo(uniqueTarget)) {
+                error("Could not rename file on disk")
+            }
+        }
+        repository.renameFile(item.id, uniqueTarget.name, uniqueTarget.absolutePath)
+        uniqueTarget.name
+    }
+
+    suspend fun deleteMany(items: List<DownloadEntity>) {
+        items.forEach { dl ->
+            activeJobs[dl.id]?.cancel()
+            runCatching { File(dl.savePath).delete() }
+            runCatching { File("${dl.savePath}.part").delete() }
+        }
+        repository.deleteMany(items.map { it.id })
+    }
+
+    suspend fun clearAllPrivateDownloads(items: List<DownloadEntity>) {
+        deleteMany(items)
+        runCatching { getPrivateRootDir().deleteRecursively() }
+        getPrivateRootDir()
+    }
+
+    private fun calculateDirSize(dir: File): Long {
+        if (!dir.exists()) return 0L
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    private fun maybeNotify(fileName: String, text: String, success: Boolean) {
+        val prefs = preferencesProvider()
+        if (!prefs.mediaDownloadNotifications) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    NOTIF_CHANNEL_ID,
+                    "Private Downloads",
+                    NotificationManager.IMPORTANCE_LOW
+                )
+                nm.createNotificationChannel(channel)
+            }
+            val notif = NotificationCompat.Builder(context, NOTIF_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(if (success) "Downloaded: $fileName" else "Download failed: $fileName")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(fileName.hashCode(), notif)
+        }
+    }
+
+    private data class ProbeResult(val supportsRanges: Boolean, val contentLength: Long, val contentType: String? = null)
 
     private fun probeServer(url: String): ProbeResult = runCatching {
         val req = Request.Builder().url(url).head().build()
         client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) return@runCatching ProbeResult(false, -1L)
+            if (!res.isSuccessful) return@runCatching ProbeResult(false, -1L, null)
             val acceptRanges = res.header("Accept-Ranges").orEmpty().equals("bytes", ignoreCase = true)
             val contentLength = res.header("Content-Length")?.toLongOrNull() ?: -1L
-            ProbeResult(acceptRanges && contentLength > 0L, contentLength)
+            val contentType = res.header("Content-Type")?.substringBefore(';')?.trim()
+            ProbeResult(acceptRanges && contentLength > 0L, contentLength, contentType)
         }
     }.getOrDefault(ProbeResult(false, -1L))
 
@@ -304,6 +535,7 @@ class DownloadEngine(
         scope.launch {
             repository.getById(id)?.let { item ->
                 runCatching { File(item.savePath).delete() }
+                runCatching { File("${item.savePath}.part").delete() }
             }
             repository.delete(id)
         }

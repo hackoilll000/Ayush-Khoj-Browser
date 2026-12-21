@@ -111,24 +111,27 @@ object PrivacyScripts {
 
     /**
      * Maximum Zero-Trace Ghost Isolation script (always injected inside Ghost Mode tabs).
-     * Blocks cookie/storage reads & writes in JS, beacons, credentials, USB/Bluetooth/HID/Serial,
-     * clipboard reads, service workers, and WebRTC/geolocation leaks so websites get near-zero traces.
+     * Blocks cookie/storage persistence in JS with safe in-memory stubs so modern SPAs
+     * never crash or black-screen on undefined globals, while leaving zero traces on disk.
      */
     const val ZERO_TRACE_GHOST_SCRIPT: String = """
         (function(){
             try {
-                // 1. Block JS cookie reads & writes inside Ghost pages
+                if (window.__ayushGhostInit) return;
+                window.__ayushGhostInit = true;
+
+                // 1. Keep cookies in memory-isolated empty stub without crashing re-navigation
                 try {
                     Object.defineProperty(document, 'cookie', {
                         get: function(){ return ''; },
                         set: function(){ return true; },
-                        configurable: false
+                        configurable: true
                     });
                 } catch(e){}
 
-                // 2. Replace persistent storage APIs with silent no-op memory-only stubs
+                // 2. Replace persistent storage APIs with safe in-memory stubs
                 const makeNoopStorage = function(){
-                    const mem = {};
+                    const mem = Object.create(null);
                     return {
                         getItem: function(k){ return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
                         setItem: function(k, v){ mem[String(k)] = String(v); },
@@ -138,17 +141,157 @@ object PrivacyScripts {
                         get length(){ return Object.keys(mem).length; }
                     };
                 };
-                try { Object.defineProperty(window, 'localStorage', { value: makeNoopStorage(), configurable: false }); } catch(e){}
-                try { Object.defineProperty(window, 'sessionStorage', { value: makeNoopStorage(), configurable: false }); } catch(e){}
+                try { Object.defineProperty(window, 'localStorage', { value: makeNoopStorage(), configurable: true }); } catch(e){}
+                try { Object.defineProperty(window, 'sessionStorage', { value: makeNoopStorage(), configurable: true }); } catch(e){}
 
-                // 3. Block tracking beacons, referrer leakage, service workers & device discovery APIs
-                try { Object.defineProperty(document, 'referrer', { get: function(){ return ''; }, configurable: false }); } catch(e){}
+                // 3. Block tracking beacons, referrer leakage, service workers & device discovery APIs safely
+                try { Object.defineProperty(document, 'referrer', { get: function(){ return ''; }, configurable: true }); } catch(e){}
                 try { if (navigator.sendBeacon) navigator.sendBeacon = function(){ return false; }; } catch(e){}
-                try { if (navigator.serviceWorker) navigator.serviceWorker.register = function(){ return Promise.reject('Blocked in Ghost Mode'); }; } catch(e){}
-                try { Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: false }); } catch(e){}
-                try { Object.defineProperty(window, 'caches', { value: undefined, configurable: false }); } catch(e){}
-                ['bluetooth', 'usb', 'hid', 'serial', 'credentials', 'clipboard'].forEach(function(api){
-                    try { Object.defineProperty(navigator, api, { get: function(){ return undefined; }, configurable: false }); } catch(e){}
+                try {
+                    if (navigator.serviceWorker) {
+                        navigator.serviceWorker.register = function(){ return Promise.reject(new Error('Blocked in Ghost Mode')); };
+                    }
+                } catch(e){}
+                try {
+                    const noopIdb = {
+                        open: function(){
+                            var req = { result: null, error: new Error('Blocked in Ghost Mode'), onerror: null, onsuccess: null, onupgradeneeded: null };
+                            setTimeout(function(){ if (typeof req.onerror === 'function') req.onerror({ target: req }); }, 0);
+                            return req;
+                        },
+                        deleteDatabase: function(){ return {}; }
+                    };
+                    Object.defineProperty(window, 'indexedDB', { value: noopIdb, configurable: true });
+                } catch(e){}
+                try {
+                    const noopCaches = {
+                        open: function(){ return Promise.reject(new Error('Blocked in Ghost Mode')); },
+                        match: function(){ return Promise.resolve(undefined); },
+                        has: function(){ return Promise.resolve(false); },
+                        delete: function(){ return Promise.resolve(false); },
+                        keys: function(){ return Promise.resolve([]); }
+                    };
+                    Object.defineProperty(window, 'caches', { value: noopCaches, configurable: true });
+                } catch(e){}
+                ['bluetooth', 'usb', 'hid', 'serial', 'credentials'].forEach(function(api){
+                    try { Object.defineProperty(navigator, api, { get: function(){ return undefined; }, configurable: true }); } catch(e){}
+                });
+            } catch(e){}
+        })();
+    """
+
+    const val MASKED_IDENTITY_FULL_NAME = "खोज यूजर"
+    const val MASKED_IDENTITY_SHORT_NAME = "खोज"
+
+    /**
+     * Force-Stops Camera, Microphone, Geolocation, Motion/Orientation Sensors,
+     * and Device Enumeration while masking device specs & personal identity to "खोज यूजर" ("खोज").
+     */
+    const val FORCE_HARDWARE_AND_IDENTITY_LOCKDOWN_SCRIPT: String = """
+        (function(){
+            try {
+                if (window.__ayushHardwareLockInit) return;
+                window.__ayushHardwareLockInit = true;
+
+                // Exposed masked client identity (zero real name, email, or phone model)
+                try {
+                    Object.defineProperty(window, '__ayushKhojIdentity', {
+                        value: Object.freeze({
+                            name: 'खोज यूजर',
+                            shortName: 'खोज',
+                            alias: 'Khoj User',
+                            hardwareLockdown: true
+                        }),
+                        configurable: true
+                    });
+                } catch(e){}
+
+                const blockError = function(label){
+                    return new DOMException(label + ' force-stopped by खोज यूजर Privacy Shield', 'NotAllowedError');
+                };
+
+                // 1. Force-Stop Camera, Microphone & Screen Capture APIs
+                const deniedMediaDevices = {
+                    getUserMedia: function(){ return Promise.reject(blockError('Camera & Microphone')); },
+                    getDisplayMedia: function(){ return Promise.reject(blockError('Screen Capture')); },
+                    enumerateDevices: function(){ return Promise.resolve([]); },
+                    getSupportedConstraints: function(){ return {}; },
+                    addEventListener: function(){},
+                    removeEventListener: function(){}
+                };
+                try { Object.defineProperty(navigator, 'mediaDevices', { get: function(){ return deniedMediaDevices; }, configurable: true }); } catch(e){}
+                try {
+                    const legacyDeny = function(constraints, ok, err){
+                        if (typeof err === 'function') err(blockError('Camera & Microphone'));
+                    };
+                    Object.defineProperty(navigator, 'getUserMedia', { value: legacyDeny, configurable: true });
+                    Object.defineProperty(navigator, 'webkitGetUserMedia', { value: legacyDeny, configurable: true });
+                    Object.defineProperty(navigator, 'mozGetUserMedia', { value: legacyDeny, configurable: true });
+                } catch(e){}
+                try { Object.defineProperty(window, 'SpeechRecognition', { value: undefined, configurable: true }); } catch(e){}
+                try { Object.defineProperty(window, 'webkitSpeechRecognition', { value: undefined, configurable: true }); } catch(e){}
+
+                // 2. Force-Stop Geolocation & Watch Position
+                const deniedGeo = {
+                    getCurrentPosition: function(ok, err){
+                        if (typeof err === 'function') err({ code: 1, PERMISSION_DENIED: 1, message: 'Location force-stopped by खोज यूजर' });
+                    },
+                    watchPosition: function(ok, err){
+                        if (typeof err === 'function') err({ code: 1, PERMISSION_DENIED: 1, message: 'Location force-stopped by खोज यूजर' });
+                        return 0;
+                    },
+                    clearWatch: function(){}
+                };
+                try { Object.defineProperty(navigator, 'geolocation', { get: function(){ return deniedGeo; }, configurable: true }); } catch(e){}
+
+                // 3. Force Permissions API to report 'denied' for camera/mic/geolocation/sensors
+                if (navigator.permissions && navigator.permissions.query) {
+                    const origQuery = navigator.permissions.query.bind(navigator.permissions);
+                    navigator.permissions.query = function(desc){
+                        const name = desc && desc.name ? String(desc.name).toLowerCase() : '';
+                        if (name === 'camera' || name === 'microphone' || name === 'geolocation' ||
+                            name === 'notifications' || name === 'midi' || name === 'speaker-selection' ||
+                            name === 'accelerometer' || name === 'gyroscope' || name === 'magnetometer') {
+                            return Promise.resolve({ state: 'denied', name: name, onchange: null, addEventListener: function(){}, removeEventListener: function(){} });
+                        }
+                        return origQuery(desc);
+                    };
+                }
+
+                // 4. Mask real device specs & prevent personal credential/hardware leaks
+                const def = function(obj, prop, val){
+                    try { Object.defineProperty(obj, prop, { get: function(){ return val; }, configurable: true }); } catch(e){}
+                };
+                def(navigator, 'hardwareConcurrency', 4);
+                def(navigator, 'deviceMemory', 4);
+                def(navigator, 'vendor', '');
+                def(navigator, 'webdriver', false);
+                if (navigator.userAgentData) {
+                    def(navigator, 'userAgentData', {
+                        mobile: true,
+                        platform: 'Android',
+                        brands: [{ brand: 'Chromium', version: '131' }, { brand: 'Khoj', version: '2' }],
+                        getHighEntropyValues: function(){
+                            return Promise.resolve({
+                                architecture: '',
+                                bitness: '64',
+                                brands: [{ brand: 'Chromium', version: '131' }],
+                                mobile: true,
+                                model: 'Khoj Generic',
+                                platform: 'Android',
+                                platformVersion: '10.0.0',
+                                uaFullVersion: '131.0.0.0'
+                            });
+                        }
+                    });
+                }
+                if (navigator.getBattery) {
+                    def(navigator, 'getBattery', function(){
+                        return Promise.resolve({ charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1.0 });
+                    });
+                }
+                ['bluetooth', 'usb', 'hid', 'serial', 'nfc'].forEach(function(api){
+                    try { Object.defineProperty(navigator, api, { get: function(){ return undefined; }, configurable: true }); } catch(e){}
                 });
             } catch(e){}
         })();

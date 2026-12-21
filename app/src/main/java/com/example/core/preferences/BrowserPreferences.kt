@@ -1,16 +1,24 @@
 package com.example.core.preferences
 
+import com.example.core.config.AnimationSpeedPreset
 import com.example.core.config.BackgroundStyle
 import com.example.core.config.BrowserFontPreset
+import com.example.core.config.ColorSurfaceMode
+import com.example.core.config.DesignStylePreset
 import com.example.core.config.DohProvider
 import com.example.core.config.HomeUiStyle
+import com.example.core.config.NetworkProfileMode
+import com.example.core.config.PerformanceProfileMode
 import com.example.core.config.SoundPack
 import com.example.core.config.TabSwitcherStyle
 import com.example.core.config.ThemePreset
 import com.example.core.config.ToolbarAction
 import com.example.core.config.ToolbarDensity
 import com.example.core.config.ToolbarLayoutMode
+import com.example.core.config.UiDensityMode
 import com.example.core.config.UserAgentPreset
+import com.example.core.config.UserProfileMode
+import com.example.core.config.WebsiteLockPolicy
 
 /**
  * Complete preference state powering Ayush Khoj Browser's Customization Studio,
@@ -22,12 +30,22 @@ data class BrowserPreferences(
 
     // ---- Theme & Visual Studio ----
     val themePreset: ThemePreset = ThemePreset.OBSIDIAN_PRO,
+    val designStylePreset: DesignStylePreset = DesignStylePreset.GLASSMORPHISM,
+    val colorSurfaceMode: ColorSurfaceMode = ColorSurfaceMode.DARK,
+    val dynamicGradientEnabled: Boolean = true,
     val homeUiStyle: HomeUiStyle = HomeUiStyle.CLEAN_DISCOVERY,
     val accentHex: String = "auto",
     val cornerRadiusDp: Float = 22f,
     val glassOpacity: Float = 0.90f,
     val blurIntensity: Float = 22f,
     val fontPreset: BrowserFontPreset = BrowserFontPreset.PLUS_JAKARTA_SANS,
+    val customFontPath: String? = null,
+    val uiScale: Float = 1.0f,
+    val uiDensityMode: UiDensityMode = UiDensityMode.COMFORTABLE,
+    val animationSpeed: AnimationSpeedPreset = AnimationSpeedPreset.NORMAL_1X,
+    val reducedMotion: Boolean = false,
+    val verticalTabDrawerEnabled: Boolean = false,
+    val userProfileMode: UserProfileMode = UserProfileMode.DEFAULT,
     val webTextZoomPercent: Int = 100,
     val floatingBottomDock: Boolean = true,
     val toolbarAtTop: Boolean = false,
@@ -68,6 +86,7 @@ data class BrowserPreferences(
     val showQuickSwitchEngineBar: Boolean = true,
     val showLocalAutocomplete: Boolean = true,
     val aiSearchMode: Boolean = false,
+    val searchHistory: List<String> = emptyList(),
 
     // ---- Gestures ----
     val edgeSwipeNavigation: Boolean = true,
@@ -91,6 +110,8 @@ data class BrowserPreferences(
     val urlTrackingStripperEnabled: Boolean = true,
     val globalPrivacyControlEnabled: Boolean = true,
     val antiFingerprintNoiseEnabled: Boolean = true,
+    val forceHardwareLockdownEnabled: Boolean = true,
+    val blockScreenshotsInGhost: Boolean = false,
     val blockThirdPartyCookies: Boolean = false,
     val keepUnifiedSessionsEnabled: Boolean = true,
     val smartOAuthCookiesEnabled: Boolean = true,
@@ -135,6 +156,42 @@ data class BrowserPreferences(
     val ultraDataSaverEnabled: Boolean = false,
     val maxLiveWebViews: Int = 3,
     val preloadNewTabWebView: Boolean = true,
+
+    // ---- Performance Profile, Network & Gaming Engine ----
+    val performanceProfileMode: PerformanceProfileMode = PerformanceProfileMode.BALANCED,
+    val networkProfileMode: NetworkProfileMode = NetworkProfileMode.STANDARD,
+    val gamingModeEnabled: Boolean = false,
+    val dnsCacheEnabled: Boolean = true,
+
+    // ---- 18+ Content Protection ----
+    val adultContentProtectionEnabled: Boolean = true,
+    val adultSafeSearchEnabled: Boolean = true,
+    val adultPinLockEnabled: Boolean = false,
+    val totalAdultBlocksCount: Long = 0L,
+
+    // ---- Website Lock & Smart Navigation Protection ----
+    val websiteLockDefaultPolicy: WebsiteLockPolicy = WebsiteLockPolicy.STRICT_SAME_ORIGIN,
+    val blockUnwantedPopups: Boolean = true,
+    val blockSuspiciousRedirects: Boolean = true,
+    val askBeforeExternalNavigation: Boolean = false,
+    val blockUnsolicitedNewTabs: Boolean = true,
+    val phishingProtectionEnabled: Boolean = true,
+
+    // ---- Universal Long-Press Media Download & Private In-App Storage ----
+    val mediaLongPressMenuEnabled: Boolean = true,
+    val mediaImageDownloadEnabled: Boolean = true,
+    val mediaVideoDownloadEnabled: Boolean = true,
+    val mediaGifDownloadEnabled: Boolean = true,
+    val mediaShowPreview: Boolean = true,
+    val mediaShowMetadata: Boolean = true,
+    val mediaAskBeforeDownload: Boolean = true,
+    val mediaAutoDownloadImages: Boolean = false,
+    val mediaAutoDownloadVideos: Boolean = false,
+    val mediaDownloadNotifications: Boolean = true,
+    val privateStorageDefaultOnly: Boolean = true,
+    val autoGalleryExport: Boolean = false,
+    val autoPublicDownloadsExport: Boolean = false,
+    val downloadRetentionDays: Int = 0,
 
     // ---- Cumulative Privacy Stats ----
     val totalAdsBlocked: Long = 0L,

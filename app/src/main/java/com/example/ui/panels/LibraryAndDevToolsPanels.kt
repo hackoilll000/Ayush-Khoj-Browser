@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Star
@@ -44,11 +46,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.config.DownloadCategory
 import com.example.ui.browser.BrowserUiState
 import com.example.ui.browser.BrowserViewModel
@@ -199,62 +203,250 @@ fun DownloadsPanel(
     onDismiss: () -> Unit
 ) {
     val tokens = LocalAetherTokens.current
+    val liveMetrics by viewModel.liveDownloadMetrics.collectAsStateWithLifecycle()
     var category by remember { mutableStateOf(DownloadCategory.ALL) }
+    var specialFilter by remember { mutableStateOf("none") } // "none", "favorites", "recent"
+    var sortMode by remember { mutableStateOf("newest") } // "newest", "name", "size", "type"
+    var search by remember { mutableStateOf("") }
     var showNew by remember { mutableStateOf(false) }
     var newUrl by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
+    var multiSelectMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var renameTarget by remember { mutableStateOf<com.example.data.local.entity.DownloadEntity?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
 
-    val filtered = remember(state.downloads, category) {
-        if (category == DownloadCategory.ALL) state.downloads
-        else state.downloads.filter { it.category == category.id }
+    val filtered = remember(state.downloads, category, specialFilter, sortMode, search) {
+        val q = search.trim()
+        val base = state.downloads.filter { dl ->
+            val catOk = when (specialFilter) {
+                "favorites" -> dl.isFavorite
+                "recent" -> (System.currentTimeMillis() - dl.createdAt) <= 7L * 24L * 3600L * 1000L
+                else -> category == DownloadCategory.ALL || dl.category == category.id
+            }
+            val qOk = q.isBlank() || dl.fileName.contains(q, true) || dl.url.contains(q, true)
+            catOk && qOk
+        }
+        when (sortMode) {
+            "name" -> base.sortedBy { it.fileName.lowercase() }
+            "size" -> base.sortedByDescending { it.downloadedBytes.coerceAtLeast(it.totalBytes) }
+            "type" -> base.sortedBy { it.category }
+            else -> base.sortedByDescending { it.createdAt }
+        }
     }
 
     FullPanelScaffold(
-        title = "Downloads",
+        title = "Private Library (${state.downloads.size})",
         onClose = onDismiss,
         trailingAction = {
-            IconButton(onClick = { showNew = !showNew }) { Icon(Icons.Outlined.Add, contentDescription = "New Download", tint = tokens.textPrimary) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SmallPillChip(
+                    text = if (multiSelectMode) "Done" else "Select",
+                    selected = multiSelectMode,
+                    onClick = {
+                        multiSelectMode = !multiSelectMode
+                        if (!multiSelectMode) selectedIds = emptySet()
+                    }
+                )
+                IconButton(onClick = { showNew = !showNew }) {
+                    Icon(Icons.Outlined.Add, contentDescription = "New Download", tint = tokens.textPrimary)
+                }
+            }
         }
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("downloads_library_panel")) {
+            // Private Storage Summary Card
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = tokens.elevatedSurface,
+                border = androidx.compose.foundation.BorderStroke(0.5.dp, tokens.hairlineBorder),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Private Vault: ${formatFileSize(state.privateStorageBytes)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.statusSafe
+                        )
+                        Text(
+                            "Hidden from Gallery · Cache: ${formatFileSize(state.downloadCacheBytes)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textTertiary
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SmallPillChip("Clear Cache", false) { viewModel.clearDownloadCache() }
+                        if (state.downloads.isNotEmpty()) {
+                            SmallPillChip("Empty", false) { showClearAllConfirm = true }
+                        }
+                    }
+                }
+            }
+
+            if (multiSelectMode && selectedIds.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = tokens.primaryAccent.copy(alpha = 0.12f),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("${selectedIds.size} selected", style = MaterialTheme.typography.labelLarge, color = tokens.primaryAccent)
+                        Button(
+                            onClick = {
+                                val targets = state.downloads.filter { selectedIds.contains(it.id) }
+                                viewModel.deleteDownloadsBatch(targets)
+                                selectedIds = emptySet()
+                                multiSelectMode = false
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = tokens.statusBlocked)
+                        ) { Text("Delete Selected") }
+                    }
+                }
+            }
+
             if (showNew) {
                 Surface(shape = RoundedCornerShape(14.dp), color = tokens.elevatedSurface, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = newUrl, onValueChange = { newUrl = it }, label = { Text("Direct file URL (https://…)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Custom filename (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Button(onClick = { viewModel.enqueueManualDownload(newUrl, newName); newUrl = ""; newName = ""; showNew = false }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Start Download")
+                            Text("Save to Private Library")
                         }
                     }
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("Search private downloads…") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            )
+
+            // Filter & Sort Chips
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SmallPillChip("Favorites", selected = specialFilter == "favorites") {
+                    specialFilter = if (specialFilter == "favorites") "none" else "favorites"
+                }
+                SmallPillChip("Recent 7d", selected = specialFilter == "recent") {
+                    specialFilter = if (specialFilter == "recent") "none" else "recent"
+                }
                 DownloadCategory.entries.forEach { cat ->
-                    SmallPillChip(cat.label, selected = cat == category, onClick = { category = cat })
+                    SmallPillChip(cat.label, selected = specialFilter == "none" && cat == category) {
+                        specialFilter = "none"
+                        category = cat
+                    }
                 }
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Sort:", style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary)
+                listOf("newest" to "Newest", "name" to "Name", "size" to "Size", "type" to "Type").forEach { (id, lbl) ->
+                    SmallPillChip(lbl, selected = sortMode == id) { sortMode = id }
+                }
+            }
+
             if (filtered.isEmpty()) {
-                Text("No downloads yet. Tap + to add a direct URL or download any file while browsing.", style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary, modifier = Modifier.padding(vertical = 24.dp))
+                Text(
+                    "No matching downloads in your Private Library. Long-press any image/video on a webpage or tap + to add a direct link.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textSecondary,
+                    modifier = Modifier.padding(vertical = 24.dp)
+                )
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                     items(filtered, key = { it.id }) { dl ->
                         val ratio = if (dl.totalBytes > 0) (dl.downloadedBytes.toFloat() / dl.totalBytes).coerceIn(0f, 1f) else 0f
-                        Surface(shape = RoundedCornerShape(14.dp), color = tokens.surface, border = androidx.compose.foundation.BorderStroke(0.5.dp, tokens.hairlineBorder)) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                        val pct = (ratio * 100).toInt()
+                        val live = liveMetrics[dl.id]
+                        val fileObj = remember(dl.savePath) { java.io.File(dl.savePath) }
+                        val isImageThumb = (dl.category == "image" || dl.category == "gif" || dl.mimeType.startsWith("image/")) && fileObj.exists()
+                        val sourceHost = runCatching { android.net.Uri.parse(dl.url).host ?: "Direct" }.getOrDefault("Direct")
+                        val isSelected = selectedIds.contains(dl.id)
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) tokens.primaryAccent.copy(alpha = 0.12f) else tokens.surface,
+                            border = androidx.compose.foundation.BorderStroke(
+                                if (isSelected) 1.dp else 0.5.dp,
+                                if (isSelected) tokens.primaryAccent else tokens.hairlineBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    if (multiSelectMode) {
+                                        selectedIds = if (isSelected) selectedIds - dl.id else selectedIds + dl.id
+                                    } else if (dl.status == "completed") {
+                                        viewModel.openInternalViewer(dl)
+                                    }
+                                }
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (isImageThumb) {
+                                        coil.compose.AsyncImage(
+                                            model = fileObj,
+                                            contentDescription = dl.fileName,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(tokens.elevatedSurface)
+                                        )
+                                    } else {
+                                        Surface(shape = RoundedCornerShape(10.dp), color = tokens.elevatedSurface, modifier = Modifier.size(44.dp)) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(dl.category.take(3).uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = tokens.primaryAccent)
+                                            }
+                                        }
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(dl.fileName, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${dl.status.uppercase()} · ${dl.downloadedBytes / 1024} KB" + if (!dl.sha256Checksum.isNullOrBlank()) " · SHA256:${dl.sha256Checksum}" else "", style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary)
+                                        val sizeSummary = if (dl.totalBytes > 0) "${formatFileSize(dl.downloadedBytes)} / ${formatFileSize(dl.totalBytes)} ($pct%)" else formatFileSize(dl.downloadedBytes)
+                                        Text("$sourceHost · $sizeSummary", style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (live != null) {
+                                            Text("${live.formatSpeed()} ${live.formatEta()}", style = MaterialTheme.typography.labelSmall, color = tokens.primaryAccent)
+                                        }
+                                    }
+                                    IconButton(onClick = { viewModel.toggleDownloadFavorite(dl) }) {
+                                        Icon(
+                                            if (dl.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = "Favorite",
+                                            tint = if (dl.isFavorite) tokens.primaryAccent else tokens.textTertiary
+                                        )
                                     }
                                     if (dl.status == "downloading") {
                                         IconButton(onClick = { viewModel.pauseDownload(dl.id) }) { Icon(Icons.Outlined.Pause, contentDescription = "Pause", tint = tokens.textPrimary) }
-                                    } else if (dl.status != "completed") {
+                                    } else if (dl.status == "paused" || dl.status == "failed") {
                                         IconButton(onClick = { viewModel.resumeDownload(dl.id) }) { Icon(Icons.Outlined.PlayArrow, contentDescription = "Resume", tint = tokens.primaryAccent) }
                                     }
-                                    IconButton(onClick = { viewModel.removeDownload(dl.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = tokens.statusBlocked) }
+                                    IconButton(onClick = { renameTarget = dl; renameText = dl.fileName }) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = "Rename", tint = tokens.textSecondary)
+                                    }
+                                    IconButton(onClick = { viewModel.removeDownload(dl.id) }) {
+                                        Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = tokens.statusBlocked)
+                                    }
                                 }
                                 if (dl.status == "downloading" || dl.status == "paused") {
-                                    LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth())
+                                    LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)))
+                                } else if (!dl.errorMessage.isNullOrBlank()) {
+                                    Text(dl.errorMessage, style = MaterialTheme.typography.labelSmall, color = tokens.statusBlocked)
                                 }
                             }
                         }
@@ -262,6 +454,36 @@ fun DownloadsPanel(
                 }
             }
         }
+    }
+
+    renameTarget?.let { target ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename File") },
+            text = {
+                OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.renameDownload(target, renameText); renameTarget = null }) { Text("Save") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showClearAllConfirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showClearAllConfirm = false },
+            title = { Text("Delete All Private Downloads?") },
+            text = { Text("This permanently deletes all files stored inside Ayush Khoj Private Library.") },
+            confirmButton = {
+                Button(onClick = { viewModel.clearAllPrivateDownloads(); showClearAllConfirm = false }) { Text("Delete All") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showClearAllConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

@@ -38,6 +38,7 @@ private fun buildTokens(
         ColorSurfaceMode.LIGHT -> true
         ColorSurfaceMode.AUTO_SYSTEM -> !systemDark
         ColorSurfaceMode.DARK, ColorSurfaceMode.OLED_BLACK -> false
+        else -> !systemDark
     }
     val forceOled = prefs.colorSurfaceMode == ColorSurfaceMode.OLED_BLACK ||
         style == DesignStylePreset.CYBERPUNK_TERMINAL
@@ -228,7 +229,7 @@ fun AyushKhojTheme(
     val typography = remember(preferences.fontPreset, preferences.customFontPath, effectiveScale) {
         buildAetherTypography(
             fontPreset = preferences.fontPreset,
-            customFontPath = preferences.customFontPath,
+            customFontPath = preferences.customFontPath.orEmpty(),
             scaleMultiplier = effectiveScale
         )
     }

@@ -2,16 +2,26 @@ package com.example.ui.browser
 
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,10 +48,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPasteGo
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -54,32 +66,43 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -90,9 +113,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
+import com.example.core.config.WebsiteLockVisualState
 import com.example.engine.OmniboxIntelligence
+import com.example.ui.panels.AdultBlockedOverlay
+import com.example.ui.panels.RendererCrashOverlay
+import com.example.ui.panels.SslWarningOverlay
+import com.example.ui.panels.WebsiteLockBanner
 import com.example.ui.theme.LocalAetherTokens
 import com.example.ui.theme.LuxuryPalettes
+import kotlinx.coroutines.launch
 
 @Composable
 fun BrowserMainShell(
@@ -104,21 +134,56 @@ fun BrowserMainShell(
     val haptics = LocalHapticFeedback.current
     val activeTab = state.activeTab
     val toolbarAtTop = state.preferences.toolbarAtTop
+    val isHome = activeTab?.isHome != false
+    val useVerticalDrawer = state.preferences.verticalTabDrawerEnabled
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val coroutineScope = rememberCoroutineScope()
 
-    BackHandler(enabled = state.activeOverlay != BrowserOverlay.NONE || activeTab?.isHome == false || activeTab?.canGoBack == true) {
+    var isDockExpandedInWeb by remember { mutableStateOf(false) }
+
+    // Automatically collapse the bottom dock into a corner floating circle whenever browsing a site/search
+    LaunchedEffect(activeTab?.id, activeTab?.url, isHome) {
+        isDockExpandedInWeb = false
+    }
+    LaunchedEffect(state.isToolbarHidden, isHome) {
+        if (!isHome && state.isToolbarHidden) {
+            isDockExpandedInWeb = false
+        }
+    }
+
+    val onTabsAction: () -> Unit = {
+        isDockExpandedInWeb = false
+        if (useVerticalDrawer) {
+            coroutineScope.launch { drawerState.open() }
+        } else {
+            viewModel.setOverlay(BrowserOverlay.TABS)
+        }
+    }
+
+    BackHandler(enabled = state.activeOverlay != BrowserOverlay.NONE || !isHome || activeTab?.canGoBack == true) {
         viewModel.goBack()
     }
 
-    val renderDock: @Composable () -> Unit = {
+    BackHandler(enabled = !toolbarAtTop && !isHome && isDockExpandedInWeb && state.activeOverlay == BrowserOverlay.NONE && !state.isFullscreenVideo) {
+        isDockExpandedInWeb = false
+    }
+
+    if (useVerticalDrawer) {
+        BackHandler(enabled = drawerState.isOpen && state.activeOverlay == BrowserOverlay.NONE) {
+            coroutineScope.launch { drawerState.close() }
+        }
+    }
+
+    val renderTopDock: @Composable (Boolean) -> Unit = { visible ->
         AnimatedVisibility(
-            visible = !state.isToolbarHidden && !state.isFullscreenVideo,
-            enter = slideInVertically { if (toolbarAtTop) -it else it },
-            exit = slideOutVertically { if (toolbarAtTop) -it else it }
+            visible = visible,
+            enter = slideInVertically { -it },
+            exit = slideOutVertically { -it }
         ) {
             FloatingGlassDock(
-                canGoBack = activeTab?.canGoBack == true || activeTab?.isHome == false,
+                canGoBack = activeTab?.canGoBack == true || !isHome,
                 canGoForward = activeTab?.canGoForward == true,
-                isHome = activeTab?.isHome != false,
+                isHome = isHome,
                 tabCount = state.visibleTabs.size,
                 isGhost = state.isGhostModeView,
                 shieldEnabled = state.preferences.adBlockerEnabled && !viewModel.isCurrentSiteWhitelisted(),
@@ -126,9 +191,9 @@ fun BrowserMainShell(
                 onBack = { viewModel.goBack() },
                 onForward = { viewModel.goForward() },
                 onHomeOrSearch = {
-                    if (activeTab?.isHome == true) viewModel.openOmnibox() else viewModel.goHome()
+                    if (isHome) viewModel.openOmnibox() else viewModel.goHome()
                 },
-                onTabs = { viewModel.setOverlay(BrowserOverlay.TABS) },
+                onTabs = onTabsAction,
                 onToggleShield = { viewModel.setOverlay(BrowserOverlay.SHIELD) },
                 onBurn = { viewModel.burnSession() },
                 onMenu = { viewModel.setOverlay(BrowserOverlay.MENU) }
@@ -136,47 +201,55 @@ fun BrowserMainShell(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(tokens.background)
-    ) {
+    val shellContent: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tokens.background)
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
         ) {
             if (toolbarAtTop) {
-                renderDock()
+                // Keep top dock steady when browsing so the WebView height never resizes on scroll
+                renderTopDock(!state.isFullscreenVideo)
             }
 
-            // Top address bar shown when browsing a web page
-            AnimatedVisibility(
-                visible = activeTab != null && !activeTab.isHome && !state.isToolbarHidden && !state.isFullscreenVideo,
-                enter = slideInVertically { -it },
-                exit = slideOutVertically { -it }
-            ) {
-                activeTab?.let { tab ->
-                    TopAddressBar(
-                        tabUrl = tab.url,
-                        isSecure = tab.url.startsWith("https://"),
-                        isLoading = tab.isLoading,
-                        progress = tab.progress,
-                        blockedCount = tab.blockedCount,
-                        onOpenOmnibox = viewModel::openOmnibox,
-                        onOpenSsl = { viewModel.setOverlay(BrowserOverlay.SSL_INFO) },
-                        onOpenShield = { viewModel.setOverlay(BrowserOverlay.SHIELD) },
-                        onReloadOrStop = viewModel::reloadOrStop,
-                        onSwipeTab = { dir ->
-                            if (state.preferences.addressBarSwipeTabs) {
-                                if (state.preferences.hapticsEnabled) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                viewModel.switchAdjacentTab(dir)
+            // Top address bar shown when browsing a web page (constant height avoids WebView layout jitter)
+            if (activeTab != null && !activeTab.isHome && !state.isFullscreenVideo) {
+                TopAddressBar(
+                    tabUrl = activeTab.url,
+                    isSecure = activeTab.url.startsWith("https://"),
+                    isLoading = activeTab.isLoading,
+                    progress = activeTab.progress,
+                    blockedCount = activeTab.blockedCount,
+                    websiteLockState = activeTab.websiteLockVisualState,
+                    websiteLockBlockedCount = activeTab.websiteLockBlockedCount,
+                    onToggleWebsiteLock = viewModel::toggleWebsiteLockOnActiveTab,
+                    onOpenOmnibox = viewModel::openOmnibox,
+                    onOpenSsl = { viewModel.setOverlay(BrowserOverlay.SSL_INFO) },
+                    onOpenShield = { viewModel.setOverlay(BrowserOverlay.SHIELD) },
+                    onReloadOrStop = viewModel::reloadOrStop,
+                    onSwipeTab = { dir ->
+                        if (state.preferences.addressBarSwipeTabs) {
+                            if (state.preferences.hapticsEnabled) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
+                            viewModel.switchAdjacentTab(dir)
                         }
-                    )
-                }
+                    }
+                )
+            }
+
+            // Non-intrusive Website Lock / Popup blocked banner
+            val lockBanner = state.websiteLockBannerText
+            if (!lockBanner.isNullOrBlank() && activeTab?.isHome == false && !state.isFullscreenVideo) {
+                WebsiteLockBanner(
+                    text = lockBanner,
+                    onOpenDetails = { viewModel.setOverlay(BrowserOverlay.SHIELD) }
+                )
             }
 
             // Find in page bar
@@ -198,25 +271,92 @@ fun BrowserMainShell(
             }
 
             // Main Viewport: Home Search Screen OR Hardware-Accelerated WebView (with Split Screen!)
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            // Overlaying the bottom dock inside this Box prevents WebView resize jitter & scroll flicker!
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+            ) {
                 if (state.isSplitScreen && state.secondaryTab != null) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                             TabViewportContent(state, activeTab?.id.orEmpty(), viewModel, onVoiceSearch)
                         }
                         HorizontalDivider(thickness = 2.dp, color = tokens.hairlineBorder)
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                             TabViewportContent(state, state.secondaryTab!!.id, viewModel, onVoiceSearch)
                         }
                     }
                 } else {
                     TabViewportContent(state, activeTab?.id.orEmpty(), viewModel, onVoiceSearch)
                 }
+
+                if (!toolbarAtTop && !state.isFullscreenVideo) {
+                    if (!isHome && isDockExpandedInWeb) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(1.5f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { isDockExpandedInWeb = false }
+                        )
+                    }
+
+                    CollapsibleBottomDockHost(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .fillMaxWidth()
+                            .zIndex(2f),
+                        isHome = isHome,
+                        isExpandedInWeb = isDockExpandedInWeb,
+                        isToolbarHidden = state.isToolbarHidden,
+                        canGoBack = activeTab?.canGoBack == true || !isHome,
+                        canGoForward = activeTab?.canGoForward == true,
+                        tabCount = state.visibleTabs.size,
+                        isGhost = state.isGhostModeView,
+                        shieldEnabled = state.preferences.adBlockerEnabled && !viewModel.isCurrentSiteWhitelisted(),
+                        floatingDock = state.preferences.floatingBottomDock,
+                        reducedMotion = tokens.reducedMotion,
+                        onExpandOrb = {
+                            if (state.preferences.hapticsEnabled) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            isDockExpandedInWeb = true
+                        },
+                        onCollapseDock = { isDockExpandedInWeb = false },
+                        onBack = { viewModel.goBack() },
+                        onForward = { viewModel.goForward() },
+                        onHomeOrSearch = {
+                            isDockExpandedInWeb = false
+                            if (isHome) viewModel.openOmnibox() else viewModel.goHome()
+                        },
+                        onQuickHome = {
+                            if (state.preferences.hapticsEnabled) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            viewModel.goHome()
+                        },
+                        onTabs = onTabsAction,
+                        onToggleShield = {
+                            isDockExpandedInWeb = false
+                            viewModel.setOverlay(BrowserOverlay.SHIELD)
+                        },
+                        onBurn = {
+                            isDockExpandedInWeb = false
+                            viewModel.burnSession()
+                        },
+                        onMenu = {
+                            isDockExpandedInWeb = false
+                            viewModel.setOverlay(BrowserOverlay.MENU)
+                        }
+                    )
+                }
             }
 
-            if (!toolbarAtTop) {
-                renderDock()
-            } else {
+            if (toolbarAtTop) {
                 Spacer(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars))
             }
         }
@@ -226,7 +366,12 @@ fun BrowserMainShell(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.88f)),
+                    .background(Color.Black.copy(alpha = 0.88f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -262,6 +407,10 @@ fun BrowserMainShell(
                         else viewModel.setDefaultNormalEngine(engine.id)
                     }
                 },
+                onDeleteSuggestion = viewModel::deleteOmniboxSuggestion,
+                onDeleteSearchQuery = viewModel::deleteSearchHistoryItem,
+                onClearSearchHistory = viewModel::clearAllSearchHistory,
+                onDeleteHistory = viewModel::deleteHistoryItem,
                 onClose = { viewModel.setOverlay(BrowserOverlay.NONE) }
             )
         }
@@ -276,6 +425,29 @@ fun BrowserMainShell(
             )
         }
     }
+    }
+
+    if (useVerticalDrawer) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = state.activeOverlay == BrowserOverlay.NONE && !state.isFullscreenVideo && isHome,
+            drawerContent = {
+                VerticalTabDrawerContent(
+                    state = state,
+                    onSelectTab = viewModel::selectTab,
+                    onCloseTab = viewModel::closeTab,
+                    onNewTab = { ghost -> viewModel.openNewTab(isGhost = ghost) },
+                    onOpenFullSwitcher = { viewModel.setOverlay(BrowserOverlay.TABS) },
+                    onOpenArcade = { viewModel.setOverlay(BrowserOverlay.ARCADE) },
+                    onDismiss = { coroutineScope.launch { drawerState.close() } }
+                )
+            }
+        ) {
+            shellContent()
+        }
+    } else {
+        shellContent()
+    }
 }
 
 @Composable
@@ -286,41 +458,84 @@ private fun TabViewportContent(
     onVoiceSearch: () -> Unit
 ) {
     val tab = state.tabs.firstOrNull { it.id == tabId } ?: return
-    if (tab.isHome) {
-        HomeSearchScreen(
-            state = state,
-            onOpenOmnibox = viewModel::openOmnibox,
-            onPasteAndGo = viewModel::pasteAndGo,
-            onVoiceSearch = onVoiceSearch,
-            onOpenQr = { viewModel.setOverlay(BrowserOverlay.QR_CODE) },
-            onToggleAiSearch = viewModel::toggleAiSearchMode,
-            onToggleStealth = viewModel::toggleStealthOnionMode,
-            onSelectSearchEngine = { engine ->
-                if (state.isGhostModeView) viewModel.setDefaultGhostEngine(engine.id)
-                else viewModel.setDefaultNormalEngine(engine.id)
-            },
-            onOpenAllEngines = { viewModel.setOverlay(BrowserOverlay.SEARCH_ENGINES) },
-            onOpenSpeedDial = { url -> viewModel.navigateToUrl(url) },
-            onAddShortcut = { title, url -> viewModel.addBookmark(title, url, isSpeedDial = true) },
-            onOpenShield = { viewModel.setOverlay(BrowserOverlay.SHIELD) },
-            onSwitchMode = { ghost -> viewModel.toggleGhostModeView(ghost) },
-            onOpenWorkspaces = { viewModel.setOverlay(BrowserOverlay.TABS) },
-            onOpenAbout = { viewModel.setOverlay(BrowserOverlay.ABOUT_CREATOR) },
-            onTapFeedback = { viewModel.playSound(com.example.core.audio.BrowserSound.TAP) }
-        )
-    } else {
-        val engine = remember(tab.id) { viewModel.getOrCreateWebEngine(tab.id) }
-        if (engine != null) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = {
-                    (engine.webView.parent as? ViewGroup)?.removeView(engine.webView)
-                    engine.webView
+    when {
+        tab.isHome -> {
+            HomeSearchScreen(
+                state = state,
+                onOpenOmnibox = viewModel::openOmnibox,
+                onPasteAndGo = viewModel::pasteAndGo,
+                onVoiceSearch = onVoiceSearch,
+                onOpenQr = { viewModel.setOverlay(BrowserOverlay.QR_CODE) },
+                onToggleAiSearch = viewModel::toggleAiSearchMode,
+                onToggleStealth = viewModel::toggleStealthOnionMode,
+                onSelectSearchEngine = { engine ->
+                    if (state.isGhostModeView) viewModel.setDefaultGhostEngine(engine.id)
+                    else viewModel.setDefaultNormalEngine(engine.id)
                 },
-                update = { wv ->
-                    wv.settings.textZoom = state.preferences.webTextZoomPercent.coerceIn(50, 200)
-                }
+                onOpenAllEngines = { viewModel.setOverlay(BrowserOverlay.SEARCH_ENGINES) },
+                onOpenSpeedDial = { url -> viewModel.navigateToUrl(url) },
+                onAddShortcut = { title, url -> viewModel.addBookmark(title, url, isSpeedDial = true) },
+                onEditShortcut = { _, title, url -> viewModel.addBookmark(title, url, isSpeedDial = true) },
+                onTogglePinShortcut = { bm -> viewModel.toggleBookmarkSpeedDial(bm) },
+                onDeleteShortcuts = { ids -> ids.forEach { viewModel.deleteBookmark(it) } },
+                onOpenShield = { viewModel.setOverlay(BrowserOverlay.SHIELD) },
+                onSwitchMode = { ghost -> viewModel.toggleGhostModeView(ghost) },
+                onOpenWorkspaces = { viewModel.setOverlay(BrowserOverlay.TABS) },
+                onOpenAbout = { viewModel.setOverlay(BrowserOverlay.ABOUT_CREATOR) },
+                onOpenDownloads = { viewModel.setOverlay(BrowserOverlay.DOWNLOADS) },
+                onTapFeedback = { viewModel.playSound(com.example.core.audio.BrowserSound.TAP) }
             )
+        }
+        tab.adultBlockedDomain != null -> {
+            AdultBlockedOverlay(
+                domain = tab.adultBlockedDomain,
+                category = tab.adultBlockedCategory ?: "Restricted 18+ Content",
+                onGoHome = viewModel::dismissAdultBlockedAndGoHome
+            )
+        }
+        tab.sslErrorHost != null -> {
+            SslWarningOverlay(
+                host = tab.sslErrorHost,
+                message = tab.sslErrorMessage ?: "Untrusted TLS certificate",
+                onGoBack = viewModel::dismissSslErrorAndGoBack
+            )
+        }
+        tab.rendererCrashed -> {
+            RendererCrashOverlay(
+                onRecover = viewModel::recoverCrashedActiveTab,
+                onGoHome = viewModel::goHome
+            )
+        }
+        else -> {
+            val engine = remember(tab.id) { viewModel.getOrCreateWebEngine(tab.id) }
+            if (engine != null) {
+                key(tab.id, engine) {
+                    DisposableEffect(engine) {
+                        engine.onResume()
+                        onDispose {
+                            engine.onPause()
+                        }
+                    }
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            engine.attachActivityContext(ctx)
+                            (engine.webView.parent as? ViewGroup)?.removeView(engine.webView)
+                            engine.webView.apply {
+                                visibility = android.view.View.VISIBLE
+                                requestLayout()
+                            }
+                        },
+                        update = { wv ->
+                            engine.attachActivityContext(wv.context)
+                            wv.settings.textZoom = state.preferences.webTextZoomPercent.coerceIn(50, 200)
+                            if (wv.visibility != android.view.View.VISIBLE) {
+                                wv.visibility = android.view.View.VISIBLE
+                            }
+                        }
+                    )
+                }
+            }
         }
     }
 }
@@ -332,6 +547,9 @@ private fun TopAddressBar(
     isLoading: Boolean,
     progress: Int,
     blockedCount: Int,
+    websiteLockState: WebsiteLockVisualState,
+    websiteLockBlockedCount: Int,
+    onToggleWebsiteLock: () -> Unit,
     onOpenOmnibox: () -> Unit,
     onOpenSsl: () -> Unit,
     onOpenShield: () -> Unit,
@@ -344,6 +562,12 @@ private fun TopAddressBar(
         OmniboxIntelligence.extractHost(tabUrl).ifBlank { tabUrl }
     }
 
+    val lockColor = when (websiteLockState) {
+        WebsiteLockVisualState.UNLOCKED -> tokens.textSecondary
+        WebsiteLockVisualState.LOCKED -> tokens.primaryAccent
+        WebsiteLockVisualState.LOCKED_BLOCKED_ATTEMPT -> tokens.burnEmber
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -352,7 +576,7 @@ private fun TopAddressBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         onDragStart = { dragAccum = 0f },
@@ -365,7 +589,7 @@ private fun TopAddressBar(
                     )
                 },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Surface(
                 modifier = Modifier
@@ -381,9 +605,9 @@ private fun TopAddressBar(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 6.dp),
+                        .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     IconButton(onClick = onOpenSsl, modifier = Modifier.testTag("ssl_padlock_button")) {
                         Icon(
@@ -412,6 +636,46 @@ private fun TopAddressBar(
                 }
             }
 
+            // 3-State Universal Website Lock Button (Unlocked / Locked / Locked + Blocked Attempt)
+            Surface(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onToggleWebsiteLock)
+                    .testTag("website_lock_button"),
+                shape = RoundedCornerShape(999.dp),
+                color = if (websiteLockState == WebsiteLockVisualState.UNLOCKED) tokens.elevatedSurface else lockColor.copy(alpha = 0.16f),
+                border = BorderStroke(
+                    width = if (websiteLockState == WebsiteLockVisualState.UNLOCKED) 0.6.dp else 1.2.dp,
+                    color = if (websiteLockState == WebsiteLockVisualState.UNLOCKED) tokens.hairlineBorder else lockColor
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (websiteLockState == WebsiteLockVisualState.UNLOCKED) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                        contentDescription = when (websiteLockState) {
+                            WebsiteLockVisualState.UNLOCKED -> "Lock Website"
+                            WebsiteLockVisualState.LOCKED -> "Website Locked"
+                            WebsiteLockVisualState.LOCKED_BLOCKED_ATTEMPT -> "Website Locked — External navigation blocked"
+                        },
+                        tint = lockColor,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    if (websiteLockState == WebsiteLockVisualState.LOCKED_BLOCKED_ATTEMPT && websiteLockBlockedCount > 0) {
+                        Text(
+                            text = "$websiteLockBlockedCount",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = lockColor
+                        )
+                    }
+                }
+            }
+
             Surface(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
@@ -424,7 +688,7 @@ private fun TopAddressBar(
                 border = BorderStroke(0.6.dp, tokens.hairlineBorder)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 11.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -456,6 +720,218 @@ private fun TopAddressBar(
 }
 
 /**
+ * Coordinates the bottom navigation dock:
+ * - On the Home screen (`isHome == true`), shows the full dock bar.
+ * - Whenever a user visits any website or search page (`isHome == false`), automatically collapses into a
+ *   sleek circular floating orb anchored at the bottom-right corner (`floating_dock_fab`).
+ * - Tapping the orb expands the full dock back out; tapping Minimize, outside, or navigating collapses it again.
+ */
+@Composable
+internal fun CollapsibleBottomDockHost(
+    isHome: Boolean,
+    isExpandedInWeb: Boolean,
+    isToolbarHidden: Boolean,
+    canGoBack: Boolean,
+    canGoForward: Boolean,
+    tabCount: Int,
+    isGhost: Boolean,
+    shieldEnabled: Boolean,
+    floatingDock: Boolean,
+    reducedMotion: Boolean,
+    onExpandOrb: () -> Unit,
+    onCollapseDock: () -> Unit,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onHomeOrSearch: () -> Unit,
+    onQuickHome: () -> Unit,
+    onTabs: () -> Unit,
+    onToggleShield: () -> Unit,
+    onBurn: () -> Unit,
+    onMenu: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (isHome) {
+        AnimatedVisibility(
+            modifier = modifier,
+            visible = !isToolbarHidden,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it }
+        ) {
+            FloatingGlassDock(
+                canGoBack = canGoBack,
+                canGoForward = canGoForward,
+                isHome = true,
+                tabCount = tabCount,
+                isGhost = isGhost,
+                shieldEnabled = shieldEnabled,
+                floatingDock = floatingDock,
+                onBack = onBack,
+                onForward = onForward,
+                onHomeOrSearch = onHomeOrSearch,
+                onTabs = onTabs,
+                onToggleShield = onToggleShield,
+                onBurn = onBurn,
+                onMenu = onMenu
+            )
+        }
+    } else {
+        AnimatedContent(
+            modifier = modifier,
+            targetState = isExpandedInWeb,
+            transitionSpec = {
+                val dur = if (reducedMotion) 0 else 220
+                (scaleIn(
+                    initialScale = 0.72f,
+                    transformOrigin = TransformOrigin(0.92f, 0.90f),
+                    animationSpec = tween(dur)
+                ) + fadeIn(animationSpec = tween(dur))) togetherWith
+                    (scaleOut(
+                        targetScale = 0.72f,
+                        transformOrigin = TransformOrigin(0.92f, 0.90f),
+                        animationSpec = tween(dur)
+                    ) + fadeOut(animationSpec = tween(dur)))
+            },
+            label = "bottom_dock_collapse"
+        ) { expanded ->
+            if (expanded) {
+                FloatingGlassDock(
+                    canGoBack = canGoBack,
+                    canGoForward = canGoForward,
+                    isHome = false,
+                    tabCount = tabCount,
+                    isGhost = isGhost,
+                    shieldEnabled = shieldEnabled,
+                    floatingDock = floatingDock,
+                    showCollapseButton = true,
+                    onCollapse = onCollapseDock,
+                    onBack = onBack,
+                    onForward = onForward,
+                    onHomeOrSearch = onHomeOrSearch,
+                    onTabs = onTabs,
+                    onToggleShield = onToggleShield,
+                    onBurn = onBurn,
+                    onMenu = onMenu
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(end = 16.dp, bottom = 16.dp),
+                    contentAlignment = Alignment.BottomEnd
+                ) {
+                    FloatingCornerDockOrb(
+                        tabCount = tabCount,
+                        isGhost = isGhost,
+                        shieldEnabled = shieldEnabled,
+                        onExpand = onExpandOrb,
+                        onQuickTabs = onTabs,
+                        onQuickHome = onQuickHome
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FloatingCornerDockOrb(
+    tabCount: Int,
+    isGhost: Boolean,
+    shieldEnabled: Boolean,
+    onExpand: () -> Unit,
+    onQuickTabs: () -> Unit,
+    onQuickHome: () -> Unit
+) {
+    val tokens = LocalAetherTokens.current
+    val accent = if (isGhost) tokens.burnEmber else tokens.primaryAccent
+    val ringBrush = if (isGhost) {
+        Brush.linearGradient(listOf(tokens.burnEmber, Color(0xFFF59E0B)))
+    } else {
+        Brush.linearGradient(listOf(tokens.primaryAccent, tokens.secondaryAccent))
+    }
+
+    Box(
+        modifier = Modifier
+            .size(58.dp)
+            .pointerInput(Unit) {
+                var dragY = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dragY = 0f },
+                    onVerticalDrag = { _, dy -> dragY += dy },
+                    onDragEnd = {
+                        if (dragY < -45f) onQuickTabs()
+                        dragY = 0f
+                    }
+                )
+            }
+    ) {
+        Surface(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .minimumInteractiveComponentSize()
+                .size(54.dp)
+                .shadow(
+                    elevation = if (tokens.isLight) 10.dp else 14.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.45f)
+                )
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClick = onExpand,
+                    onLongClick = onQuickHome
+                )
+                .testTag("floating_dock_fab"),
+            shape = CircleShape,
+            color = tokens.glassSurface.copy(alpha = maxOf(tokens.glassSurface.alpha, 0.95f)),
+            border = BorderStroke(1.3.dp, ringBrush)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Apps,
+                    contentDescription = "Expand browser dock",
+                    tint = accent,
+                    modifier = Modifier.size(23.dp)
+                )
+                if (shieldEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 9.dp, bottom = 9.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(tokens.statusSafe)
+                    )
+                }
+            }
+        }
+
+        // Compact tab-count pill badge anchored on top-right of the orb
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(20.dp),
+            shape = CircleShape,
+            color = accent,
+            border = BorderStroke(1.2.dp, tokens.background)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = tabCount.coerceAtMost(99).toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = if (isGhost) Color.White else tokens.onPrimaryAccent,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
  * Sleek Floating Glassmorphic Navigation Dock with Back, Forward, Home/Search,
  * Tab Counter (with swipe-up gesture for tab grid!), Shields quick toggle, Burn Data, and Menu.
  */
@@ -468,6 +944,8 @@ private fun FloatingGlassDock(
     isGhost: Boolean,
     shieldEnabled: Boolean,
     floatingDock: Boolean,
+    showCollapseButton: Boolean = false,
+    onCollapse: () -> Unit = {},
     onBack: () -> Unit,
     onForward: () -> Unit,
     onHomeOrSearch: () -> Unit,
@@ -482,14 +960,15 @@ private fun FloatingGlassDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp)
-                .padding(horizontal = 6.dp)
-                .pointerInput(Unit) {
+                .padding(horizontal = 4.dp)
+                .pointerInput(showCollapseButton) {
                     var dragY = 0f
                     detectVerticalDragGestures(
                         onDragStart = { dragY = 0f },
                         onVerticalDrag = { _, dy -> dragY += dy },
                         onDragEnd = {
                             if (dragY < -55f) onTabs()
+                            else if (showCollapseButton && dragY > 45f) onCollapse()
                             dragY = 0f
                         }
                     )
@@ -497,7 +976,7 @@ private fun FloatingGlassDock(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack, enabled = canGoBack, modifier = Modifier.testTag("nav_back")) {
+            IconButton(onClick = onBack, enabled = canGoBack, modifier = Modifier.weight(1f).testTag("nav_back")) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = "Back",
@@ -505,7 +984,7 @@ private fun FloatingGlassDock(
                     modifier = Modifier.size(21.dp)
                 )
             }
-            IconButton(onClick = onForward, enabled = canGoForward, modifier = Modifier.testTag("nav_forward")) {
+            IconButton(onClick = onForward, enabled = canGoForward, modifier = Modifier.weight(1f).testTag("nav_forward")) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
                     contentDescription = "Forward",
@@ -515,23 +994,28 @@ private fun FloatingGlassDock(
             }
             // Center elevated Home / Search trigger pill
             Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(tokens.primaryAccent, tokens.secondaryAccent)))
-                    .clickable(onClick = onHomeOrSearch)
-                    .testTag("nav_home"),
+                modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = if (isHome) Icons.Outlined.Search else Icons.Outlined.Home,
-                    contentDescription = if (isHome) "Search" else "Home",
-                    tint = tokens.onPrimaryAccent,
-                    modifier = Modifier.size(20.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(tokens.primaryAccent, tokens.secondaryAccent)))
+                        .clickable(onClick = onHomeOrSearch)
+                        .testTag("nav_home"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isHome) Icons.Outlined.Search else Icons.Outlined.Home,
+                        contentDescription = if (isHome) "Search" else "Home",
+                        tint = tokens.onPrimaryAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
-            IconButton(onClick = onTabs, modifier = Modifier.testTag("nav_tabs")) {
+            IconButton(onClick = onTabs, modifier = Modifier.weight(1f).testTag("nav_tabs")) {
                 Box(
                     modifier = Modifier
                         .size(24.dp)
@@ -545,7 +1029,7 @@ private fun FloatingGlassDock(
                     )
                 }
             }
-            IconButton(onClick = onToggleShield, modifier = Modifier.testTag("nav_shield")) {
+            IconButton(onClick = onToggleShield, modifier = Modifier.weight(1f).testTag("nav_shield")) {
                 Icon(
                     imageVector = Icons.Outlined.Shield,
                     contentDescription = "Privacy Shields",
@@ -553,7 +1037,7 @@ private fun FloatingGlassDock(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            IconButton(onClick = onBurn, modifier = Modifier.testTag("nav_burn")) {
+            IconButton(onClick = onBurn, modifier = Modifier.weight(1f).testTag("nav_burn")) {
                 Icon(
                     imageVector = Icons.Outlined.LocalFireDepartment,
                     contentDescription = "Burn Session Data",
@@ -561,7 +1045,7 @@ private fun FloatingGlassDock(
                     modifier = Modifier.size(20.dp)
                 )
             }
-            IconButton(onClick = onMenu, modifier = Modifier.testTag("nav_menu")) {
+            IconButton(onClick = onMenu, modifier = Modifier.weight(1f).testTag("nav_menu")) {
                 Icon(
                     imageVector = Icons.Outlined.Menu,
                     contentDescription = "Menu",
@@ -572,43 +1056,81 @@ private fun FloatingGlassDock(
         }
     }
 
-    if (floatingDock) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.Transparent)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.End
+    ) {
+        if (showCollapseButton) {
+            Surface(
+                modifier = Modifier
+                    .padding(end = 16.dp, bottom = 6.dp)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onCollapse)
+                    .testTag("collapse_dock_button"),
+                shape = RoundedCornerShape(999.dp),
+                color = tokens.glassSurface.copy(alpha = maxOf(tokens.glassSurface.alpha, 0.94f)),
+                border = BorderStroke(0.8.dp, tokens.hairlineBorder)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = "Minimize dock",
+                        tint = tokens.primaryAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Minimize",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = tokens.textPrimary
+                    )
+                }
+            }
+        }
+
+        if (floatingDock) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Transparent)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(
+                            elevation = if (tokens.isLight) 12.dp else 16.dp,
+                            shape = RoundedCornerShape(30.dp),
+                            ambientColor = Color.Black.copy(alpha = if (tokens.isLight) 0.14f else 0.45f)
+                        ),
+                    shape = RoundedCornerShape(30.dp),
+                    color = tokens.glassSurface.copy(alpha = maxOf(tokens.glassSurface.alpha, 0.94f)),
+                    border = BorderStroke(0.8.dp, if (tokens.isLight) tokens.hairlineBorder else Color.White.copy(alpha = 0.16f))
+                ) {
+                    dockContent()
+                }
+            }
+        } else {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(
-                        elevation = if (tokens.isLight) 12.dp else 16.dp,
-                        shape = RoundedCornerShape(30.dp),
-                        ambientColor = Color.Black.copy(alpha = if (tokens.isLight) 0.14f else 0.45f)
-                    ),
-                shape = RoundedCornerShape(30.dp),
-                color = tokens.glassSurface,
-                border = BorderStroke(0.8.dp, if (tokens.isLight) tokens.hairlineBorder else Color.White.copy(alpha = 0.16f))
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+                color = tokens.surface,
+                border = BorderStroke(0.5.dp, tokens.hairlineBorder)
             ) {
                 dockContent()
             }
         }
-    } else {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars),
-            color = tokens.surface,
-            border = BorderStroke(0.5.dp, tokens.hairlineBorder)
-        ) {
-            dockContent()
-        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OmniboxOverlay(
     state: BrowserUiState,
@@ -617,11 +1139,30 @@ private fun OmniboxOverlay(
     onPasteGo: () -> Unit,
     onVoiceSearch: () -> Unit,
     onSelectEngine: (com.example.data.local.entity.SearchEngineEntity) -> Unit,
+    onDeleteSuggestion: (String) -> Unit,
+    onDeleteSearchQuery: (String) -> Unit,
+    onClearSearchHistory: () -> Unit,
+    onDeleteHistory: (Long) -> Unit,
     onClose: () -> Unit
 ) {
     val tokens = LocalAetherTokens.current
+    val haptics = LocalHapticFeedback.current
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+
+    BackHandler(onBack = onClose)
+
+    var holdDeleteQueryTarget by remember { mutableStateOf<String?>(null) }
+
+    val matchingSearchQueries = remember(state.omniboxQuery, state.preferences.searchHistory) {
+        val q = state.omniboxQuery.trim()
+        val all = state.preferences.searchHistory
+        if (q.isEmpty() || q.startsWith("http://", true) || q.startsWith("https://", true)) {
+            all.take(10)
+        } else {
+            all.filter { it.contains(q, ignoreCase = true) }.take(10)
+        }
+    }
 
     val matchingHistory = remember(state.omniboxQuery, state.history) {
         val q = state.omniboxQuery.trim()
@@ -638,6 +1179,11 @@ private fun OmniboxOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.background)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .windowInsetsPadding(WindowInsets.ime)
@@ -713,17 +1259,84 @@ private fun OmniboxOverlay(
             }
 
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (matchingSearchQueries.isNotEmpty()) {
+                    item(key = "header_search_history") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "SEARCH HISTORY (Hold or tap × to delete)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.textTertiary
+                            )
+                            TextButton(onClick = onClearSearchHistory, modifier = Modifier.testTag("clear_search_history_button")) {
+                                Text("Clear All", style = MaterialTheme.typography.labelSmall, color = tokens.burnEmber)
+                            }
+                        }
+                    }
+                    items(matchingSearchQueries, key = { "sh_$it" }) { q ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = { onSubmit(q, null) },
+                                    onLongClick = {
+                                        if (state.preferences.hapticsEnabled) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        holdDeleteQueryTarget = q
+                                    }
+                                )
+                                .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
+                                .testTag("search_history_item"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Outlined.Search, contentDescription = null, tint = tokens.primaryAccent, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = q,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = tokens.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { onDeleteSearchQuery(q) },
+                                modifier = Modifier.testTag("delete_search_history_item")
+                            ) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Remove from search history", tint = tokens.textTertiary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+
                 items(state.omniboxSuggestions) { sug ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSubmit(sug, null) }
-                            .padding(horizontal = 20.dp, vertical = 13.dp),
+                            .combinedClickable(
+                                onClick = { onSubmit(sug, null) },
+                                onLongClick = {
+                                    if (state.preferences.hapticsEnabled) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    onDeleteSuggestion(sug)
+                                }
+                            )
+                            .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(Icons.Outlined.Search, contentDescription = null, tint = tokens.textSecondary, modifier = Modifier.size(18.dp))
-                        Text(sug, style = MaterialTheme.typography.bodyLarge, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(sug, style = MaterialTheme.typography.bodyLarge, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { onDeleteSuggestion(sug) }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Delete suggestion", tint = tokens.textTertiary, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
 
@@ -748,8 +1361,16 @@ private fun OmniboxOverlay(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSubmit(h.url, null) }
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                            .combinedClickable(
+                                onClick = { onSubmit(h.url, null) },
+                                onLongClick = {
+                                    if (state.preferences.hapticsEnabled) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    onDeleteHistory(h.id)
+                                }
+                            )
+                            .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -758,8 +1379,45 @@ private fun OmniboxOverlay(
                             Text(h.title, style = MaterialTheme.typography.bodyLarge, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(h.url, style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        IconButton(onClick = { onDeleteHistory(h.id) }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Delete visited site", tint = tokens.textTertiary, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
+            }
+
+            holdDeleteQueryTarget?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { holdDeleteQueryTarget = null },
+                    title = { Text("Remove Search History?") },
+                    text = { Text("Delete \"$target\" from your search bar history? Your saved bookmarks and site tabs won't be touched.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                onDeleteSearchQuery(target)
+                                holdDeleteQueryTarget = null
+                            }
+                        ) {
+                            Icon(Icons.Outlined.Delete, contentDescription = null, tint = tokens.statusBlocked, modifier = Modifier.size(16.dp))
+                            Text(" Delete", color = tokens.statusBlocked)
+                        }
+                    },
+                    dismissButton = {
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    onClearSearchHistory()
+                                    holdDeleteQueryTarget = null
+                                }
+                            ) {
+                                Text("Clear All")
+                            }
+                            TextButton(onClick = { holdDeleteQueryTarget = null }) {
+                                Text("Cancel")
+                            }
+                        }
+                    }
+                )
             }
 
             HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
@@ -855,9 +1513,15 @@ private fun ReaderModeOverlay(
     onClose: () -> Unit
 ) {
     val tokens = LocalAetherTokens.current
+    BackHandler(onBack = onClose)
     Surface(
         modifier = Modifier
             .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars),
         color = tokens.background
