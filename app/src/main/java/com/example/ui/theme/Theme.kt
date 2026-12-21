@@ -33,14 +33,16 @@ private fun buildTokens(
 ): Pair<AetherTokens, ColorScheme> {
     val preset = prefs.themePreset
     val style = prefs.designStylePreset
+    val homeStyle = prefs.homeUiStyle
 
     val forceLight = when (prefs.colorSurfaceMode) {
         ColorSurfaceMode.LIGHT -> true
         ColorSurfaceMode.AUTO_SYSTEM -> !systemDark
         ColorSurfaceMode.DARK, ColorSurfaceMode.OLED_BLACK -> false
-        else -> !systemDark
+        else -> preset.isLight
     }
     val forceOled = prefs.colorSurfaceMode == ColorSurfaceMode.OLED_BLACK ||
+        preset == ThemePreset.OLED_PITCH_BLACK ||
         style == DesignStylePreset.CYBERPUNK_TERMINAL
 
     val customAccent = if (prefs.accentHex.isNotBlank() && !prefs.accentHex.equals("auto", true)) {
@@ -50,47 +52,58 @@ private fun buildTokens(
     }
     val useDefaultAccent = prefs.accentHex.isBlank() || prefs.accentHex.equals("auto", true)
 
-    fun resolveOnAccent(c: Color) = if (c.luminance() > 0.50f) Color(0xFF0B0E14) else Color(0xFFFFFFFF)
-
     val isLight = if (prefs.colorSurfaceMode == ColorSurfaceMode.DARK || forceOled) {
         false
+    } else if (prefs.colorSurfaceMode == ColorSurfaceMode.LIGHT) {
+        true
     } else {
-        forceLight || preset.isLight
+        preset.isLight || (prefs.colorSurfaceMode == ColorSurfaceMode.AUTO_SYSTEM && !systemDark)
     }
 
     val baseBg = when {
         forceOled -> Color(0xFF000000)
-        isLight && !preset.isLight -> Color(0xFFF6F8FC)
+        isLight && !preset.isLight -> Color(0xFFF7F6F2)
         !isLight && preset.isLight -> Color(0xFF0B0E14)
         else -> Color(preset.previewBgHex)
     }
     val baseBgBottom = when {
-        forceOled -> Color(0xFF030508)
-        preset == ThemePreset.OBSIDIAN_SLATE && !isLight -> Color(0xFF111622)
+        forceOled -> Color(0xFF020307)
+        preset == ThemePreset.OBSIDIAN_PRO && !isLight -> Color(0xFF101624)
+        preset == ThemePreset.MIDNIGHT_AURORA && !isLight -> Color(0xFF10172E)
         isLight -> baseBg.copy(alpha = 1f)
-        else -> Color(preset.previewSurfaceHex).copy(alpha = 0.92f)
+        else -> Color(preset.previewSurfaceHex).copy(alpha = 0.94f)
     }
     val surface = when {
-        forceOled -> Color(0xFF0C0F14)
+        forceOled -> Color(0xFF0B0D12)
         isLight && !preset.isLight -> Color(0xFFFFFFFF)
-        !isLight && preset.isLight -> Color(0xFF171E2C)
+        !isLight && preset.isLight -> Color(0xFF141923)
         else -> Color(preset.previewSurfaceHex)
     }
     val elevated = when {
-        forceOled -> Color(0xFF151922)
-        isLight -> Color(0xFFEEF2F7)
-        preset == ThemePreset.OBSIDIAN_SLATE -> Color(0xFF1E2636)
-        else -> surface.copy(alpha = 1f)
+        forceOled -> Color(0xFF131722)
+        isLight -> when (preset) {
+            ThemePreset.SOLAR_SAND -> Color(0xFFF4EDE0)
+            ThemePreset.SAGE_CREAM -> Color(0xFFE9EFE5)
+            else -> Color(0xFFEEECE7)
+        }
+        preset == ThemePreset.NORD_FROST -> Color(0xFF3B4252)
+        preset == ThemePreset.GUNMETAL_GOLD -> Color(0xFF21252F)
+        preset == ThemePreset.TITANIUM_SLATE -> Color(0xFF262D3B)
+        else -> Color(
+            red = (surface.red + 0.045f).coerceAtMost(1f),
+            green = (surface.green + 0.050f).coerceAtMost(1f),
+            blue = (surface.blue + 0.065f).coerceAtMost(1f)
+        )
     }
 
     val primary = if (useDefaultAccent) {
-        if (style == DesignStylePreset.CYBERPUNK_TERMINAL) Color(0xFF38BDF8)
+        if (style == DesignStylePreset.CYBERPUNK_TERMINAL) Color(0xFF22D3EE)
         else Color(preset.previewAccentHex)
     } else {
         customAccent
     }
     val secondary = if (useDefaultAccent) {
-        if (style == DesignStylePreset.CYBERPUNK_TERMINAL) Color(0xFF22D3EE)
+        if (style == DesignStylePreset.CYBERPUNK_TERMINAL) Color(0xFF38BDF8)
         else Color(preset.previewAccentEndHex)
     } else {
         Color(
@@ -99,39 +112,49 @@ private fun buildTokens(
             blue = (primary.blue * 0.95f + 0.05f).coerceIn(0f, 1f)
         )
     }
-    val onPrimary = resolveOnAccent(primary)
+    val onPrimary = LuxuryPalettes.accessibleOnColor(primary)
 
-    val effectiveRadius = when (style) {
-        DesignStylePreset.CYBERPUNK_TERMINAL -> 0f
-        DesignStylePreset.NEOBRUTALISM -> prefs.cornerRadiusDp.coerceAtMost(10f)
-        else -> prefs.cornerRadiusDp.coerceIn(0f, 28f)
+    val effectiveRadius = when {
+        homeStyle == com.example.core.config.HomeUiStyle.NEON_CYBER -> 10f
+        style == DesignStylePreset.CYBERPUNK_TERMINAL -> 6f
+        style == DesignStylePreset.NEOBRUTALISM -> prefs.cornerRadiusDp.coerceAtMost(10f)
+        else -> prefs.cornerRadiusDp.coerceIn(8f, 28f)
     }
-    val borderWidth = when (style) {
-        DesignStylePreset.MINIMAL_ZEN -> 0f
-        DesignStylePreset.MATERIAL_SOFT -> 0.5f
-        DesignStylePreset.GLASSMORPHISM -> 1.0f
-        DesignStylePreset.CYBERPUNK_TERMINAL -> 1.2f
-        DesignStylePreset.NEOBRUTALISM -> 2.2f
+    val borderWidth = when {
+        homeStyle == com.example.core.config.HomeUiStyle.NEON_CYBER -> 1.3f
+        homeStyle == com.example.core.config.HomeUiStyle.GLASS_LUXURY -> 1.0f
+        style == DesignStylePreset.MINIMAL_ZEN -> 0.5f
+        style == DesignStylePreset.MATERIAL_SOFT -> 0.6f
+        style == DesignStylePreset.GLASSMORPHISM -> 1.0f
+        style == DesignStylePreset.CYBERPUNK_TERMINAL -> 1.3f
+        style == DesignStylePreset.NEOBRUTALISM -> 2.0f
+        else -> 0.8f
     }
     val hardShadowOffset = if (style == DesignStylePreset.NEOBRUTALISM) 4f else 0f
 
-    val border = when (style) {
-        DesignStylePreset.MINIMAL_ZEN -> Color.Transparent
-        DesignStylePreset.NEOBRUTALISM -> if (isLight) Color(0xFF0B0E14) else primary
-        DesignStylePreset.CYBERPUNK_TERMINAL -> primary.copy(alpha = 0.55f)
-        else -> if (isLight) Color(0xFF0F172A).copy(alpha = 0.09f) else Color.White.copy(alpha = 0.08f)
+    val border = when {
+        homeStyle == com.example.core.config.HomeUiStyle.NEON_CYBER -> primary.copy(alpha = 0.62f)
+        homeStyle == com.example.core.config.HomeUiStyle.GLASS_LUXURY ->
+            if (isLight) Color(0xFF0F172A).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)
+        style == DesignStylePreset.MINIMAL_ZEN ->
+            if (isLight) Color(0xFF0F172A).copy(alpha = 0.07f) else Color.White.copy(alpha = 0.06f)
+        style == DesignStylePreset.NEOBRUTALISM -> if (isLight) Color(0xFF0B0E14) else primary
+        style == DesignStylePreset.CYBERPUNK_TERMINAL -> primary.copy(alpha = 0.55f)
+        else -> if (isLight) Color(0xFF0F172A).copy(alpha = 0.10f) else Color.White.copy(alpha = 0.11f)
     }
 
-    val textPrimary = if (isLight) Color(0xFF0F172A) else Color(0xFFF8FAFC)
+    val textPrimary = if (isLight) Color(0xFF111827) else Color(0xFFF8FAFC)
     val textSecondary = if (isLight) Color(0xFF475569) else Color(0xFF94A3B8)
-    val textTertiary = if (isLight) Color(0xFF64748B) else Color(0xFF64748B)
+    val textTertiary = if (isLight) Color(0xFF64748B) else Color(0xFF7C8CA3)
 
-    val glassSurfaceAlpha = when (style) {
-        DesignStylePreset.GLASSMORPHISM -> prefs.glassOpacity.coerceIn(0.60f, 0.94f)
-        DesignStylePreset.MINIMAL_ZEN -> prefs.glassOpacity.coerceIn(0.85f, 1.0f)
-        DesignStylePreset.MATERIAL_SOFT -> 0.96f
-        DesignStylePreset.NEOBRUTALISM -> 1.0f
-        DesignStylePreset.CYBERPUNK_TERMINAL -> 0.92f
+    val glassSurfaceAlpha = when {
+        homeStyle == com.example.core.config.HomeUiStyle.GLASS_LUXURY -> prefs.glassOpacity.coerceIn(0.58f, 0.88f)
+        style == DesignStylePreset.GLASSMORPHISM -> prefs.glassOpacity.coerceIn(0.66f, 0.94f)
+        style == DesignStylePreset.MINIMAL_ZEN -> prefs.glassOpacity.coerceIn(0.88f, 1.0f)
+        style == DesignStylePreset.MATERIAL_SOFT -> 0.97f
+        style == DesignStylePreset.NEOBRUTALISM -> 1.0f
+        style == DesignStylePreset.CYBERPUNK_TERMINAL -> 0.94f
+        else -> 0.92f
     }
 
     val animScale = if (prefs.reducedMotion) 0f else prefs.animationSpeed.durationFactor
@@ -139,6 +162,7 @@ private fun buildTokens(
     val tokens = AetherTokens(
         preset = preset,
         designStyle = style,
+        homeStyle = homeStyle,
         densityMode = prefs.uiDensityMode,
         isLight = isLight,
         background = baseBg,
@@ -155,7 +179,7 @@ private fun buildTokens(
         textPrimary = textPrimary,
         textSecondary = textSecondary,
         textTertiary = textTertiary,
-        statusSafe = if (isLight) Color(0xFF059669) else Color(0xFF34D399),
+        statusSafe = if (isLight) Color(0xFF047857) else Color(0xFF34D399),
         statusBlocked = if (isLight) Color(0xFFDC2626) else Color(0xFFF87171),
         burnEmber = Color(0xFFF97316),
         cornerRadiusDp = effectiveRadius,
@@ -164,7 +188,9 @@ private fun buildTokens(
         dynamicGradientEnabled = prefs.dynamicGradientEnabled,
         animationScale = animScale,
         reducedMotion = prefs.reducedMotion,
-        showWallpaperBackdrop = preset == ThemePreset.MIDNIGHT_AURORA || !prefs.customWallpaperUri.isNullOrBlank()
+        showWallpaperBackdrop = preset == ThemePreset.MIDNIGHT_AURORA ||
+            homeStyle == com.example.core.config.HomeUiStyle.GLASS_LUXURY ||
+            !prefs.customWallpaperUri.isNullOrBlank()
     )
 
     val scheme = if (isLight) {
@@ -206,6 +232,7 @@ fun AyushKhojTheme(
     val (tokens, colorScheme) = remember(
         preferences.themePreset,
         preferences.designStylePreset,
+        preferences.homeUiStyle,
         preferences.colorSurfaceMode,
         preferences.accentHex,
         preferences.dynamicGradientEnabled,
@@ -222,7 +249,7 @@ fun AyushKhojTheme(
     }
 
     val effectiveScale = remember(preferences.uiScale, preferences.userProfileMode) {
-        val profileBoost = if (preferences.userProfileMode == UserProfileMode.SENIOR) 1.18f else 1.0f
+        val profileBoost = if (preferences.userProfileMode.isSeniorLike) 1.20f else 1.0f
         (preferences.uiScale * profileBoost).coerceIn(0.85f, 1.50f)
     }
 

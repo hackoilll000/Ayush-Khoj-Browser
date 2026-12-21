@@ -47,15 +47,19 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.ChildCare
+import androidx.compose.material.icons.outlined.Elderly
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.MusicOff
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VpnKey
@@ -76,6 +80,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,8 +104,12 @@ import com.example.core.config.BrowserConfig
 import com.example.core.config.HomeUiStyle
 import com.example.core.config.SoundPack
 import com.example.core.config.ThemePreset
+import com.example.core.config.UserProfileMode
 import com.example.data.local.entity.SearchEngineEntity
 import com.example.ui.components.BrandEmblem
+import com.example.ui.components.HomeStylePresetCard
+import com.example.ui.components.InteractiveHomeMiniPreview
+import com.example.ui.components.ThemePaletteCard
 import com.example.ui.theme.LocalAetherTokens
 import com.example.ui.theme.LuxuryPalettes
 import kotlinx.coroutines.delay
@@ -171,15 +180,18 @@ fun OnboardingScreen(
     initialTheme: ThemePreset,
     initialSoundEnabled: Boolean,
     initialTtsEnabled: Boolean,
+    initialProfile: UserProfileMode = UserProfileMode.DEFAULT,
     voiceGuide: VoiceGuideManager,
     onPreviewStyle: (HomeUiStyle) -> Unit,
     onPreviewTheme: (ThemePreset) -> Unit,
-    onComplete: (Long, Long?, HomeUiStyle, ThemePreset, Boolean, Boolean) -> Unit
+    onPreviewProfile: (UserProfileMode) -> Unit = {},
+    onComplete: (Long, Long?, HomeUiStyle, ThemePreset, Boolean, Boolean, UserProfileMode) -> Unit
 ) {
     val tokens = LocalAetherTokens.current
     var step by remember { mutableIntStateOf(0) }
     var chosenStyle by remember { mutableStateOf(initialStyle) }
     var chosenTheme by remember { mutableStateOf(initialTheme) }
+    var chosenProfile by remember { mutableStateOf(initialProfile) }
     var soundEnabled by remember { mutableStateOf(initialSoundEnabled) }
     var ttsEnabled by remember { mutableStateOf(initialTtsEnabled) }
 
@@ -188,14 +200,14 @@ fun OnboardingScreen(
 
     var filterQuery by remember { mutableStateOf("") }
     var selectedNormalId by remember(searchEngines) {
-        mutableStateOf(
+        mutableLongStateOf(
             searchEngines.firstOrNull { it.isDefaultNormal }?.id
                 ?: searchEngines.firstOrNull { it.shortcutKeyword == "ddg" }?.id
                 ?: searchEngines.firstOrNull()?.id ?: 1L
         )
     }
     var selectedGhostId by remember(searchEngines) {
-        mutableStateOf(
+        mutableLongStateOf(
             searchEngines.firstOrNull { it.isDefaultGhost }?.id
                 ?: searchEngines.firstOrNull { it.shortcutKeyword == "ddg" }?.id ?: selectedNormalId
         )
@@ -334,7 +346,7 @@ fun OnboardingScreen(
                         onClick = {
                             playFx(BrowserSound.TAP)
                             voiceGuide.stop()
-                            onComplete(selectedNormalId, selectedGhostId, chosenStyle, chosenTheme, soundEnabled, ttsEnabled)
+                            onComplete(selectedNormalId, selectedGhostId, chosenStyle, chosenTheme, soundEnabled, ttsEnabled, chosenProfile)
                         },
                         modifier = Modifier.testTag("onboarding_skip_button")
                     ) {
@@ -363,8 +375,14 @@ fun OnboardingScreen(
                         }
                     )
                     1 -> StyleAndThemePickerStage(
+                        chosenProfile = chosenProfile,
                         chosenStyle = chosenStyle,
                         chosenTheme = chosenTheme,
+                        onSelectProfile = {
+                            chosenProfile = it
+                            onPreviewProfile(it)
+                            playFx(BrowserSound.TOGGLE_ON)
+                        },
                         onSelectStyle = {
                             chosenStyle = it
                             onPreviewStyle(it)
@@ -421,7 +439,7 @@ fun OnboardingScreen(
                         onBack = { step = 2 },
                         onFinish = {
                             voiceGuide.stop()
-                            onComplete(selectedNormalId, selectedGhostId, chosenStyle, chosenTheme, soundEnabled, ttsEnabled)
+                            onComplete(selectedNormalId, selectedGhostId, chosenStyle, chosenTheme, soundEnabled, ttsEnabled, chosenProfile)
                         }
                     )
                 }
@@ -533,13 +551,18 @@ private fun IntroLoaderStage(
 
 @Composable
 private fun StyleAndThemePickerStage(
+    chosenProfile: UserProfileMode,
     chosenStyle: HomeUiStyle,
     chosenTheme: ThemePreset,
+    onSelectProfile: (UserProfileMode) -> Unit,
     onSelectStyle: (HomeUiStyle) -> Unit,
     onSelectTheme: (ThemePreset) -> Unit,
     onNext: () -> Unit
 ) {
     val tokens = LocalAetherTokens.current
+    val buttonContainer = Color(chosenTheme.previewAccentHex)
+    val buttonContent = LuxuryPalettes.accessibleOnColor(buttonContainer)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -548,83 +571,88 @@ private fun StyleAndThemePickerStage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Pick Your Style",
+            text = "Choose Your Mode",
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
             color = tokens.textPrimary
         )
         Text(
-            text = "Choose how your home screen looks and feels. You can customize everything anytime inside Settings.",
+            text = "Pick who is using this browser. Default has no restrictions, Minor locks 18+ Protection ON, Adult lets you toggle freely, and Old / Senior makes text big and clear.",
             style = MaterialTheme.typography.bodyMedium,
             color = tokens.textSecondary
         )
 
-        // Live style selector cards
-        HomeUiStyle.entries.chunked(2).forEach { pair ->
+        UserProfileMode.selectableModes.chunked(2).forEach { pair ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { style ->
-                    val active = style == chosenStyle
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelectStyle(style) }
-                            .testTag("onboard_style_${style.id}"),
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (active) tokens.primaryAccent.copy(alpha = 0.14f) else tokens.surface,
-                        border = BorderStroke(if (active) 1.6.dp else 0.7.dp, if (active) tokens.primaryAccent else tokens.hairlineBorder)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(style.label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = tokens.textPrimary)
-                                if (active) Icon(Icons.Rounded.CheckCircle, null, tint = tokens.primaryAccent, modifier = Modifier.size(16.dp))
-                            }
-                            Text(style.subtitle, style = MaterialTheme.typography.labelSmall, color = tokens.textSecondary, maxLines = 2)
-                        }
-                    }
+                pair.forEach { mode ->
+                    ProfileModeOnboardingCard(
+                        mode = mode,
+                        selected = (mode == chosenProfile) || (mode == UserProfileMode.SENIOR && chosenProfile.isSeniorLike) || (mode == UserProfileMode.MINOR && chosenProfile.isMinorLocked),
+                        onClick = { onSelectProfile(mode) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(4.dp))
-        Text("Color Palette (${ThemePreset.entries.size})", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = tokens.textPrimary)
+        Text(
+            text = "Pick Your Style",
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = tokens.textPrimary
+        )
+        Text(
+            text = "Tap any layout or color palette to preview it live. Everything updates globally without restarting.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.textSecondary
+        )
 
+        // Interactive real-time mini browser preview
+        InteractiveHomeMiniPreview(
+            homeStyle = chosenStyle,
+            themePreset = chosenTheme
+        )
+
+        Text(
+            text = "Home Layout Style (${HomeUiStyle.entries.size})",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = tokens.textPrimary
+        )
+
+        // Balanced 2x3 grid of all 6 Home Layout Style Presets
+        HomeUiStyle.entries.chunked(2).forEach { pair ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { style ->
+                    HomeStylePresetCard(
+                        style = style,
+                        selected = style == chosenStyle,
+                        onClick = { onSelectStyle(style) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "onboard_style_${style.id}"
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Color Palette (${ThemePreset.entries.size})",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = tokens.textPrimary
+        )
+
+        // Balanced 2x5 grid of all 10 curated palettes
         ThemePreset.entries.chunked(2).forEach { pair ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { preset ->
-                    val active = preset == chosenTheme
-                    val titleColor = if (preset.isLight) Color(0xFF0F172A) else Color(0xFFF8FAFC)
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSelectTheme(preset) }
-                            .testTag("onboard_theme_${preset.id}"),
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(preset.previewSurfaceHex),
-                        border = BorderStroke(
-                            if (active) 2.dp else 0.7.dp,
-                            if (active) Color(preset.previewAccentHex) else tokens.hairlineBorder
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(Color(preset.previewAccentHex), Color(preset.previewAccentEndHex))))
-                            )
-                            Text(preset.label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = titleColor, maxLines = 1)
-                        }
-                    }
+                    ThemePaletteCard(
+                        preset = preset,
+                        selected = preset == chosenTheme,
+                        onClick = { onSelectTheme(preset) },
+                        modifier = Modifier.weight(1f),
+                        testTag = "onboard_theme_${preset.id}"
+                    )
                 }
+                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
         }
 
@@ -633,11 +661,18 @@ private fun StyleAndThemePickerStage(
             onClick = onNext,
             modifier = Modifier.fillMaxWidth().height(54.dp).testTag("onboarding_to_tour_button"),
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = tokens.primaryAccent, contentColor = tokens.onPrimaryAccent)
+            colors = ButtonDefaults.buttonColors(
+                containerColor = buttonContainer,
+                contentColor = buttonContent
+            )
         ) {
-            Text("Start Interactive Tour", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            Text(
+                text = "Start Interactive Tour",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = buttonContent
+            )
             Spacer(modifier = Modifier.width(8.dp))
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = buttonContent, modifier = Modifier.size(18.dp))
         }
         Spacer(modifier = Modifier.height(10.dp))
     }
@@ -1014,6 +1049,95 @@ private fun EngineSelectionStage(
         }
     }
 }
+
+@Composable
+private fun ProfileModeOnboardingCard(
+    mode: UserProfileMode,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalAetherTokens.current
+    val (title, subtitle, badgeIcon, accent) = when (mode) {
+        UserProfileMode.MINOR, UserProfileMode.STUDENT -> QuadProfile(
+            "Minor",
+            "18+ Protection locked ON",
+            Icons.Outlined.ChildCare,
+            tokens.statusSafe
+        )
+        UserProfileMode.ADULT -> QuadProfile(
+            "Adult",
+            "18+ filter optional",
+            Icons.Outlined.Person,
+            tokens.primaryAccent
+        )
+        UserProfileMode.SENIOR, UserProfileMode.OLDER -> QuadProfile(
+            "Old / Senior",
+            "Big fonts & clear UI",
+            Icons.Outlined.Elderly,
+            Color(0xFFF59E0B)
+        )
+        UserProfileMode.DEFAULT -> QuadProfile(
+            "Default",
+            "Full control · 18+ OFF",
+            Icons.Outlined.Tune,
+            tokens.secondaryAccent
+        )
+    }
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("onboard_profile_${mode.id}"),
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) accent.copy(alpha = 0.16f) else tokens.surface,
+        border = BorderStroke(
+            width = if (selected) 1.8.dp else 0.8.dp,
+            color = if (selected) accent else tokens.hairlineBorder
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(badgeIcon, contentDescription = title, tint = accent, modifier = Modifier.size(20.dp))
+                }
+                if (selected) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = accent, modifier = Modifier.size(20.dp))
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = tokens.textPrimary
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textSecondary
+            )
+        }
+    }
+}
+
+private data class QuadProfile(
+    val title: String,
+    val subtitle: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val accent: Color
+)
 
 @Composable
 private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {

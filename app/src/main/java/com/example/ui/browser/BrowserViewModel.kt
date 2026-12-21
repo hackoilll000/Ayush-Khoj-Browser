@@ -6,6 +6,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -29,6 +32,7 @@ import com.example.core.config.ToolbarDensity
 import com.example.core.config.ToolbarLayoutMode
 import com.example.core.config.UiDensityMode
 import com.example.core.config.UserAgentPreset
+import com.example.core.config.UserProfileMode
 import com.example.core.config.WebsiteLockPolicy
 import com.example.core.di.ServiceLocator
 import com.example.core.preferences.BrowserPreferences
@@ -60,13 +64,21 @@ import com.example.engine.WebEngineCallbacks
 import com.example.engine.WebViewEngine
 import com.example.mcp.BrowserMcpServer
 import com.example.mcp.McpBrowserBridge
+import com.example.core.security.IntegrityCheckResult
+import com.example.core.security.RuntimeIntegrityGuard
 import com.example.privacy.AdultContentProtectionEngine
 import com.example.privacy.BurnVaultController
 import com.example.privacy.NavigationDecision
 import com.example.privacy.PrivacyScripts
 import com.example.privacy.StealthOnionController
 import com.example.privacy.StealthRoutingStatus
+import com.example.privacy.ThreatShieldEngine
 import com.example.privacy.WebsiteLockController
+import com.example.update.GitHubOtaUpdater
+import com.example.update.OtaCheckResult
+import com.example.update.OtaDownloadProgress
+import com.example.update.OtaInstallLaunchResult
+import com.example.update.OtaReleaseCandidate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -74,14 +86,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 import java.util.ArrayDeque
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 enum class BrowserOverlay {
     NONE,
@@ -118,6 +135,15 @@ data class ExternalNavPromptState(
     val reason: String,
     val isWebsiteLock: Boolean,
     val isExternalAsk: Boolean = false
+)
+
+data class HarmfulSitePromptState(
+    val tabId: String,
+    val url: String,
+    val domain: String,
+    val reason: String,
+    val isDangerousDownload: Boolean = false,
+    val mimeType: String = ""
 )
 
 data class BrowserUiState(
@@ -157,12 +183,21 @@ data class BrowserUiState(
     val exportedBackupJson: String = "",
     val pendingMediaMenu: DetectedMediaInfo? = null,
     val pendingExternalNavPrompt: ExternalNavPromptState? = null,
+    val pendingHarmfulSitePrompt: HarmfulSitePromptState? = null,
     val websiteLockBannerText: String? = null,
     val viewerDownloadTarget: DownloadEntity? = null,
     val safExportCandidate: DownloadEntity? = null,
     val showAdultPinPrompt: Boolean = false,
     val privateStorageBytes: Long = 0L,
-    val downloadCacheBytes: Long = 0L
+    val downloadCacheBytes: Long = 0L,
+    val integrityStatus: IntegrityCheckResult? = null,
+    val otaCandidate: OtaReleaseCandidate? = null,
+    val isOtaDialogVisible: Boolean = false,
+    val otaDownloadProgress: OtaDownloadProgress? = null,
+    val otaError: String? = null,
+    val otaCheckInProgress: Boolean = false,
+    val otaStatusNote: String? = null,
+    val otaNeedsInstallPermission: Boolean = false
 ) {
     val activeTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
@@ -215,13 +250,30 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         bridgeProvider = { createMcpBridge() }
     )
 
-    private val engines = LinkedHashMap<String, WebViewEngine>()
+    private val engines = ConcurrentHashMap<String, WebViewEngine>()
+    private var hostContextRef: WeakReference<Context?> = WeakReference(null)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val _localState = MutableStateFlow(BrowserUiState())
     private var latestPrefs = BrowserPreferences()
     private var latestUserscripts: List<UserscriptEntity> = emptyList()
     private var suggestionJob: Job? = null
     private var bannerJob: Job? = null
+    private var routingJob: Job? = null
     private var mediaResolveJob: Job? = null
+    private var metricsFlushJob: Job? = null
+
+    private val routingEpoch = AtomicLong(0L)
+    @Volatile
+    private var pendingStealthTarget: Boolean? = null
+
+    private var lastRoutingSignature: StealthRoutingSignature? = null
+    private var lastEngineSettingsSignature: EngineSettingsSignature? = null
+
+    private val pendingAds = AtomicLong(0L)
+    private val pendingTrackers = AtomicLong(0L)
+    private val pendingBytes = AtomicLong(0L)
+    private val pendingAiBlocks = AtomicLong(0L)
+    private val pendingAdultBlocks = AtomicLong(0L)
 
     // Lock-free bounded ring buffers for DevTools so background network/console events never trigger per-request Compose recompositions!
     private val networkBuffer = ArrayDeque<NetworkLogEntry>(140)
@@ -236,10 +288,29 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val preferencesFlow: StateFlow<BrowserPreferences> = prefsManager.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowserPreferences())
 
+    private var pendingOtaApkFile: java.io.File? = null
+    private var otaMonitorJob: Job? = null
+
     init {
+        verifyAppIntegrity()
         createInitialTab()
         observeDataSources()
         refreshStorageStats()
+        startAutoUpdateMonitor()
+    }
+
+    private val isLowRamDevice: Boolean by lazy {
+        runCatching {
+            val am = getApplication<Application>().getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            am?.isLowRamDevice == true
+        }.getOrDefault(false)
+    }
+
+    fun attachHostContext(context: Context) {
+        val act = context as? android.app.Activity
+        if (act != null && (act.isFinishing || act.isDestroyed)) return
+        hostContextRef = WeakReference(context)
+        engines.values.forEach { it.attachActivityContext(context) }
     }
 
     private fun createInitialTab() {
@@ -248,22 +319,95 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _localState.update { it.copy(tabs = listOf(homeTab), activeTabId = tabId) }
     }
 
+    private fun queueBlockedMetrics(
+        ads: Long = 0L,
+        trackers: Long = 0L,
+        bytesSaved: Long = 0L,
+        aiBlocks: Long = 0L,
+        adultBlocks: Long = 0L
+    ) {
+        if (ads > 0L) pendingAds.addAndGet(ads)
+        if (trackers > 0L) pendingTrackers.addAndGet(trackers)
+        if (bytesSaved > 0L) pendingBytes.addAndGet(bytesSaved)
+        if (aiBlocks > 0L) pendingAiBlocks.addAndGet(aiBlocks)
+        if (adultBlocks > 0L) pendingAdultBlocks.addAndGet(adultBlocks)
+
+        if (metricsFlushJob?.isActive != true) {
+            metricsFlushJob = viewModelScope.launch {
+                delay(650L)
+                flushPendingMetrics()
+            }
+        }
+    }
+
+    private suspend fun flushPendingMetrics() {
+        val ads = pendingAds.getAndSet(0L)
+        val trackers = pendingTrackers.getAndSet(0L)
+        val bytes = pendingBytes.getAndSet(0L)
+        val ai = pendingAiBlocks.getAndSet(0L)
+        val adult = pendingAdultBlocks.getAndSet(0L)
+        if (ads > 0L || trackers > 0L || bytes > 0L || ai > 0L || adult > 0L) {
+            runCatching {
+                prefsManager.recordBlockedMetrics(
+                    ads = ads,
+                    trackers = trackers,
+                    bytesSaved = bytes,
+                    aiBlocks = ai,
+                    adultBlocks = adult
+                )
+            }
+        }
+    }
+
     private fun observeDataSources() {
         viewModelScope.launch {
-            prefsManager.preferencesFlow.collect { prefs ->
+            prefsManager.preferencesFlow
+                .catch { emit(BrowserPreferences()) }
+                .collect { rawPrefs ->
+                val targetOverride = pendingStealthTarget
+                val prefs = if (targetOverride != null) {
+                    if (rawPrefs.stealthOnionModeEnabled == targetOverride) {
+                        pendingStealthTarget = null
+                    }
+                    rawPrefs.copy(stealthOnionModeEnabled = targetOverride)
+                } else {
+                    rawPrefs
+                }
                 latestPrefs = prefs
                 ServiceLocator.latestPreferences = prefs
                 voiceGuide.setEnabled(prefs.ttsGuideEnabled)
                 _localState.update { it.copy(preferences = prefs, isBootReady = true) }
-                val routing = StealthOnionController.applyRouting(
+
+                val routingSig = StealthRoutingSignature(
                     stealthEnabled = prefs.stealthOnionModeEnabled,
                     proxyType = prefs.proxyType,
                     proxyHost = prefs.proxyHost,
                     proxyPort = prefs.proxyPort
                 )
-                _localState.update { it.copy(stealthStatus = routing) }
-                val activeId = _localState.value.activeTabId
-                engines.forEach { (id, eng) -> eng.configureSettings(prefs, isActiveTab = (id == activeId)) }
+                if (routingSig != lastRoutingSignature) {
+                    lastRoutingSignature = routingSig
+                    val epoch = routingEpoch.incrementAndGet()
+                    routingJob?.cancel()
+                    routingJob = viewModelScope.launch(Dispatchers.IO) {
+                        val routing = StealthOnionController.applyRouting(
+                            stealthEnabled = prefs.stealthOnionModeEnabled,
+                            proxyType = prefs.proxyType,
+                            proxyHost = prefs.proxyHost,
+                            proxyPort = prefs.proxyPort
+                        )
+                        if (isActive && routingEpoch.get() == epoch) {
+                            _localState.update { it.copy(stealthStatus = routing) }
+                        }
+                    }
+                }
+
+                val engineSig = EngineSettingsSignature.from(prefs)
+                if (engineSig != lastEngineSettingsSignature) {
+                    lastEngineSettingsSignature = engineSig
+                    val activeId = _localState.value.activeTabId
+                    engines.forEach { (id, eng) -> eng.configureSettings(prefs, isActiveTab = (id == activeId)) }
+                }
+
                 if (prefs.mcpEnabled && !mcpServer.status.value.isRunning) {
                     mcpServer.start(prefs.mcpPort)
                 } else if (!prefs.mcpEnabled && mcpServer.status.value.isRunning) {
@@ -279,7 +423,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 repos.bookmarks.speedDial
             ) { workspaces, enginesList, bookmarks, speedDial ->
                 Quad(workspaces, enginesList, bookmarks, speedDial)
-            }.collect { (workspaces, enginesList, bookmarks, speedDial) ->
+            }.catch { }.collect { (workspaces, enginesList, bookmarks, speedDial) ->
                 _localState.update {
                     it.copy(
                         workspaces = workspaces,
@@ -299,7 +443,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             ) { history, downloads, scripts, filters ->
                 latestUserscripts = scripts.filter { it.isEnabled }
                 Quad(history, downloads, scripts, filters)
-            }.collect { (history, downloads, scripts, filters) ->
+            }.catch { }.collect { (history, downloads, scripts, filters) ->
                 _localState.update {
                     it.copy(
                         history = history,
@@ -312,38 +456,86 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         viewModelScope.launch {
-            repos.websiteExceptions.allExceptions.collect { list ->
-                websiteLockController.updateExceptions(list)
-                _localState.update { it.copy(websiteExceptions = list) }
-            }
+            repos.websiteExceptions.allExceptions
+                .catch { emit(emptyList()) }
+                .collect { list ->
+                    websiteLockController.updateExceptions(list)
+                    _localState.update { it.copy(websiteExceptions = list) }
+                }
         }
         viewModelScope.launch {
-            repos.sitePermissions.allPermissions.collect { perms ->
-                val whitelisted = perms.filter { !it.adBlockerEnabled }.map { it.domain }
-                adBlocker.syncWhitelistedDomains(whitelisted)
-            }
+            repos.sitePermissions.allPermissions
+                .catch { emit(emptyList()) }
+                .collect { perms ->
+                    val whitelisted = perms.filter { !it.adBlockerEnabled }.map { it.domain }
+                    adBlocker.syncWhitelistedDomains(whitelisted)
+                }
         }
     }
 
     // ---- Onboarding ----
+    fun selectUserProfileMode(mode: UserProfileMode, showToast: Boolean = false) {
+        viewModelScope.launch {
+            runCatching {
+                prefsManager.update { prefs ->
+                    prefs[androidx.datastore.preferences.core.stringPreferencesKey(PrefKeys.USER_PROFILE_MODE)] = mode.id
+                    when {
+                        mode.isMinorLocked -> {
+                            prefs[androidx.datastore.preferences.core.booleanPreferencesKey(PrefKeys.ADULT_PROTECTION)] = true
+                            prefs[androidx.datastore.preferences.core.booleanPreferencesKey(PrefKeys.ADULT_SAFESEARCH)] = true
+                        }
+                        mode == UserProfileMode.DEFAULT -> {
+                            prefs[androidx.datastore.preferences.core.booleanPreferencesKey(PrefKeys.ADULT_PROTECTION)] = false
+                            prefs[androidx.datastore.preferences.core.booleanPreferencesKey(PrefKeys.ADULT_SAFESEARCH)] = false
+                            prefs[androidx.datastore.preferences.core.floatPreferencesKey(PrefKeys.UI_SCALE)] = 1.0f
+                            prefs[androidx.datastore.preferences.core.intPreferencesKey(PrefKeys.WEB_TEXT_ZOOM)] = 100
+                        }
+                        mode.isSeniorLike -> {
+                            prefs[androidx.datastore.preferences.core.floatPreferencesKey(PrefKeys.UI_SCALE)] = 1.15f
+                            prefs[androidx.datastore.preferences.core.intPreferencesKey(PrefKeys.WEB_TEXT_ZOOM)] = 130
+                            prefs[androidx.datastore.preferences.core.stringPreferencesKey(PrefKeys.TOOLBAR_DENSITY)] = ToolbarDensity.COMFORTABLE.id
+                        }
+                        mode == UserProfileMode.ADULT -> {
+                            prefs[androidx.datastore.preferences.core.floatPreferencesKey(PrefKeys.UI_SCALE)] = 1.0f
+                            prefs[androidx.datastore.preferences.core.intPreferencesKey(PrefKeys.WEB_TEXT_ZOOM)] = 100
+                        }
+                    }
+                }
+            }
+            if (showToast) {
+                val msg = when {
+                    mode.isMinorLocked -> "Minor Mode ON — 18+ Protection locked ON"
+                    mode.isSeniorLike -> "Old / Senior Mode ON — Large text enabled"
+                    mode == UserProfileMode.ADULT -> "Adult Mode ON — 18+ filter optional"
+                    else -> "Default Mode — Full customization, 18+ filter OFF"
+                }
+                toast(msg)
+            }
+        }
+    }
+
     fun completeOnboarding(
         normalEngineId: Long,
         ghostEngineId: Long?,
         homeUiStyle: HomeUiStyle = latestPrefs.homeUiStyle,
         themePreset: ThemePreset = latestPrefs.themePreset,
         soundEffectsEnabled: Boolean = latestPrefs.soundEffectsEnabled,
-        ttsGuideEnabled: Boolean = latestPrefs.ttsGuideEnabled
+        ttsGuideEnabled: Boolean = latestPrefs.ttsGuideEnabled,
+        userProfileMode: UserProfileMode = latestPrefs.userProfileMode
     ) {
         viewModelScope.launch {
-            repos.searchEngines.setDefaultNormal(normalEngineId)
+            runCatching { repos.searchEngines.setDefaultNormal(normalEngineId) }
             if (ghostEngineId != null) {
-                repos.searchEngines.setDefaultGhost(ghostEngineId)
+                runCatching { repos.searchEngines.setDefaultGhost(ghostEngineId) }
             }
-            prefsManager.setHomeUiStyle(homeUiStyle)
-            prefsManager.setThemePreset(themePreset)
-            prefsManager.setBooleanFlag(PrefKeys.SOUND_EFFECTS, soundEffectsEnabled)
-            prefsManager.setBooleanFlag(PrefKeys.TTS_GUIDE, ttsGuideEnabled)
-            prefsManager.setOnboardingCompleted(true)
+            runCatching {
+                prefsManager.setHomeUiStyle(homeUiStyle)
+                prefsManager.setThemePreset(themePreset)
+                prefsManager.setBooleanFlag(PrefKeys.SOUND_EFFECTS, soundEffectsEnabled)
+                prefsManager.setBooleanFlag(PrefKeys.TTS_GUIDE, ttsGuideEnabled)
+            }
+            selectUserProfileMode(userProfileMode, showToast = false)
+            runCatching { prefsManager.setOnboardingCompleted(true) }
             playSound(BrowserSound.MODE_NORMAL)
             speakIfEnabled("Welcome to Ayush Khoj. Everything is ready for you.")
         }
@@ -383,36 +575,57 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // ---- WebView Engine Lifecycle & Sleeping Tabs ----
-    fun getOrCreateWebEngine(tabId: String): WebViewEngine? {
+    fun getOrCreateWebEngine(tabId: String, autoLoadInitialUrl: Boolean = true): WebViewEngine? {
         val tab = _localState.value.tabs.firstOrNull { it.id == tabId } ?: return null
         engines[tabId]?.let { existing ->
+            hostContextRef.get()?.let { existing.attachActivityContext(it) }
             if (tab.isSleeping) {
-                tab.savedState?.let { existing.restoreStateBundle(it) }
+                val bundle = tab.savedState
+                if (bundle != null) {
+                    existing.restoreStateWithFallback(bundle, if (tab.isHome) "" else tab.url)
+                } else if (autoLoadInitialUrl && tab.url.isNotBlank() && !tab.isHome) {
+                    existing.loadUrl(tab.url)
+                }
                 updateTab(tabId) { it.copy(isSleeping = false, lastActiveAt = System.currentTimeMillis()) }
             }
             return existing
         }
 
-        val engine = WebViewEngine(
-            context = getApplication(),
-            tabId = tabId,
-            isGhost = tab.isGhost,
-            adBlocker = adBlocker,
-            websiteLockController = websiteLockController,
-            networkOptimizationEngine = networkEngine,
-            preferencesProvider = { latestPrefs },
-            enabledUserscriptsProvider = { latestUserscripts },
-            zappedSelectorsProvider = { emptyList() },
-            callbacks = createCallbacksForTab(tabId)
-        )
+        val liveContext = hostContextRef.get()?.takeIf { ctx ->
+            val act = ctx as? android.app.Activity
+            act == null || (!act.isFinishing && !act.isDestroyed)
+        } ?: getApplication()
+
+        val engine = runCatching {
+            WebViewEngine(
+                context = liveContext,
+                tabId = tabId,
+                isGhost = tab.isGhost,
+                adBlocker = adBlocker,
+                websiteLockController = websiteLockController,
+                networkOptimizationEngine = networkEngine,
+                preferencesProvider = { latestPrefs },
+                enabledUserscriptsProvider = { latestUserscripts },
+                zappedSelectorsProvider = { emptyList() },
+                callbacks = createCallbacksForTab(tabId),
+                shouldLogNetwork = { _localState.value.activeOverlay == BrowserOverlay.DEVTOOLS },
+                isLowRamDevice = isLowRamDevice
+            )
+        }.onFailure { e ->
+            android.util.Log.e("BrowserViewModel", "WebViewEngine creation failed for tab $tabId", e)
+            updateTab(tabId) { it.copy(isLoading = false, rendererCrashed = true) }
+            toast("Web engine unavailable on this device")
+        }.getOrNull() ?: return null
+
         engines[tabId] = engine
         if (tab.isDesktopMode) {
             engine.setDesktopMode(true, null)
         }
-        if (tab.savedState != null) {
-            engine.restoreStateBundle(tab.savedState)
+        val savedBundle = tab.savedState
+        if (savedBundle != null) {
+            engine.restoreStateWithFallback(savedBundle, if (autoLoadInitialUrl && !tab.isHome) tab.url else "")
             updateTab(tabId) { it.copy(isSleeping = false, lastActiveAt = System.currentTimeMillis()) }
-        } else if (tab.url.isNotBlank() && !tab.isHome) {
+        } else if (autoLoadInitialUrl && tab.url.isNotBlank() && !tab.isHome) {
             engine.loadUrl(tab.url)
         }
         enforceSleepingTabBudget()
@@ -502,7 +715,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
                 val tab = _localState.value.tabs.firstOrNull { it.id == tabId }
                 if (tab != null && !tab.isGhost && url.startsWith("http")) {
-                    repos.history.recordVisit(title, url, OmniboxIntelligence.extractHost(url))
+                    runCatching { repos.history.recordVisit(title, url, OmniboxIntelligence.extractHost(url)) }
                 }
             }
         },
@@ -527,21 +740,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         },
         onBlockedRequest = { entry ->
             pushNetworkBuffer(entry)
-            viewModelScope.launch {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
                 updateTab(tabId) { it.copy(blockedCount = it.blockedCount + 1) }
-                val isTracker = entry.reason.contains("Tracker", true)
-                prefsManager.recordBlockedMetrics(
-                    ads = if (isTracker) 0L else 1L,
-                    trackers = if (isTracker) 1L else 0L,
-                    bytesSaved = 32_000L
-                )
             }
+            val isTracker = entry.reason.contains("Tracker", true)
+            queueBlockedMetrics(
+                ads = if (isTracker) 0L else 1L,
+                trackers = if (isTracker) 1L else 0L,
+                bytesSaved = 32_000L
+            )
         },
         onAiBlocksRemoved = { count ->
             if (count > 0) {
-                viewModelScope.launch {
-                    prefsManager.recordBlockedMetrics(aiBlocks = count.toLong())
-                }
+                queueBlockedMetrics(aiBlocks = count.toLong())
             }
         },
         onNetworkRequest = { entry ->
@@ -612,13 +823,26 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         adultBlockedCategory = category
                     )
                 }
-                prefsManager.recordBlockedMetrics(adultBlocks = 1L)
+                queueBlockedMetrics(adultBlocks = 1L)
                 playSound(BrowserSound.SHIELD_LOCK)
             }
         },
-        onMaliciousBlocked = { domain, reason ->
+        onMaliciousBlocked = { url, domain, reason, isDangerousDownload, mimeType ->
             viewModelScope.launch(Dispatchers.Main.immediate) {
-                toast("Blocked unsafe destination: $domain ($reason)")
+                engines[tabId]?.stopLoading()
+                updateTab(tabId) { it.copy(isLoading = false) }
+                _localState.update {
+                    it.copy(
+                        pendingHarmfulSitePrompt = HarmfulSitePromptState(
+                            tabId = tabId,
+                            url = url,
+                            domain = domain,
+                            reason = reason,
+                            isDangerousDownload = isDangerousDownload,
+                            mimeType = mimeType
+                        )
+                    )
+                }
                 playSound(BrowserSound.SHIELD_LOCK)
             }
         },
@@ -652,7 +876,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             updateTab(tabId) {
                 it.copy(isLoading = false, adultBlockedDomain = adultCheck.domain, adultBlockedCategory = adultCheck.category)
             }
-            viewModelScope.launch { prefsManager.recordBlockedMetrics(adultBlocks = 1L) }
+            queueBlockedMetrics(adultBlocks = 1L)
             return
         }
 
@@ -685,7 +909,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
                 showTemporaryLockBanner("Popup blocked: ${decision.destinationDomain}")
             }
-            is NavigationDecision.BlockMalicious -> toast("Blocked malicious popup to ${decision.destinationDomain}")
+            is NavigationDecision.BlockMalicious -> {
+                _localState.update {
+                    it.copy(
+                        pendingHarmfulSitePrompt = HarmfulSitePromptState(
+                            tabId = tabId,
+                            url = decision.destinationUrl,
+                            domain = decision.destinationDomain,
+                            reason = decision.reason,
+                            isDangerousDownload = false
+                        )
+                    )
+                }
+                playSound(BrowserSound.SHIELD_LOCK)
+            }
         }
     }
 
@@ -814,6 +1051,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     // ---- 18+ Content Protection & Guardian PIN ----
     fun toggleAdultProtection(enable: Boolean, pinAttempt: String? = null) {
+        if (!enable && latestPrefs.userProfileMode.isMinorLocked) {
+            toast("Locked in Minor Mode — 18+ Protection cannot be turned off")
+            return
+        }
         if (!enable && latestPrefs.adultPinLockEnabled && ServiceLocator.secureVault.hasAdultPin()) {
             if (pinAttempt == null) {
                 _localState.update { it.copy(showAdultPinPrompt = true) }
@@ -826,7 +1067,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         _localState.update { it.copy(showAdultPinPrompt = false) }
         viewModelScope.launch {
-            prefsManager.setBooleanFlag(PrefKeys.ADULT_PROTECTION, enable)
+            runCatching { prefsManager.setBooleanFlag(PrefKeys.ADULT_PROTECTION, enable) }
         }
         playSound(if (enable) BrowserSound.SHIELD_LOCK else BrowserSound.TOGGLE_OFF)
         toast(if (enable) "18+ Content Protection ON" else "18+ Content Protection OFF")
@@ -955,7 +1196,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             putExtra(Intent.EXTRA_TEXT, url)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        getApplication<Application>().startActivity(Intent.createChooser(intent, "Share Media Link").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        runCatching {
+            getApplication<Application>().startActivity(
+                Intent.createChooser(intent, "Share Media Link").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            toast("Unable to share media link")
+        }
     }
 
     // ---- Private Download Library, Viewers & Explicit User Export ----
@@ -1043,7 +1290,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun shareDownloadFile(item: DownloadEntity) {
         val intent = privateExportManager.buildShareIntent(item)
         if (intent != null) {
-            getApplication<Application>().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            runCatching {
+                getApplication<Application>().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure {
+                toast("No app available to share this file")
+            }
         } else {
             toast("File not available to share")
         }
@@ -1103,39 +1354,52 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun submitOmnibox(rawInput: String = _localState.value.omniboxQuery, overrideEngine: SearchEngineEntity? = null) {
         val input = rawInput.trim()
         if (input.isEmpty()) return
-        val state = _localState.value
-        val aiEngine = if (latestPrefs.aiSearchMode && overrideEngine == null && !OmniboxIntelligence.isLikelyUrl(input)) {
-            state.searchEngines.firstOrNull {
-                it.shortcutKeyword.equals("pp", true) || it.name.contains("Perplexity", true) || it.name.contains("You", true)
+        runCatching {
+            val state = _localState.value
+            val aiEngine = if (latestPrefs.aiSearchMode && overrideEngine == null && !OmniboxIntelligence.isLikelyUrl(input)) {
+                state.searchEngines.firstOrNull {
+                    it.shortcutKeyword.equals("pp", true) || it.name.contains("Perplexity", true) || it.name.contains("You", true)
+                }
+            } else null
+            val chosenOverride = overrideEngine ?: aiEngine
+            var isSearchQuery = chosenOverride != null || !OmniboxIntelligence.isLikelyUrl(input)
+            val targetUrl = if (chosenOverride != null) {
+                OmniboxIntelligence.buildSearchUrl(chosenOverride, input)
+            } else {
+                when (val resolved = OmniboxIntelligence.resolve(input, state.searchEngines, state.activeSearchEngine, latestPrefs.httpsOnlyMode)) {
+                    is ResolvedOmniboxInput.OpenUrl -> {
+                        isSearchQuery = false
+                        resolved.url
+                    }
+                    is ResolvedOmniboxInput.Search -> {
+                        isSearchQuery = true
+                        resolved.resolvedUrl
+                    }
+                }
             }
-        } else null
-        val chosenOverride = overrideEngine ?: aiEngine
-        var isSearchQuery = chosenOverride != null || !OmniboxIntelligence.isLikelyUrl(input)
-        val targetUrl = if (chosenOverride != null) {
-            OmniboxIntelligence.buildSearchUrl(chosenOverride, input)
-        } else {
-            when (val resolved = OmniboxIntelligence.resolve(input, state.searchEngines, state.activeSearchEngine, latestPrefs.httpsOnlyMode)) {
-                is ResolvedOmniboxInput.OpenUrl -> {
-                    isSearchQuery = false
-                    resolved.url
+            val isGhost = state.isGhostModeView || state.activeTab?.isGhost == true
+            if (isSearchQuery && !isGhost) {
+                viewModelScope.launch {
+                    runCatching { prefsManager.recordSearchHistoryQuery(input) }
                 }
-                is ResolvedOmniboxInput.Search -> {
-                    isSearchQuery = true
-                    resolved.resolvedUrl
-                }
+            }
+            navigateToUrl(targetUrl)
+        }.onFailure { e ->
+            android.util.Log.e("BrowserViewModel", "submitOmnibox failed for '$input'", e)
+            runCatching {
+                val fallbackEngine = _localState.value.activeSearchEngine
+                val fallbackUrl = OmniboxIntelligence.buildSearchUrl(fallbackEngine, input)
+                navigateToUrl(fallbackUrl)
+            }.onFailure {
+                toast("Could not open search")
             }
         }
-        val isGhost = state.isGhostModeView || state.activeTab?.isGhost == true
-        if (isSearchQuery && !isGhost) {
-            viewModelScope.launch { prefsManager.recordSearchHistoryQuery(input) }
-        }
-        navigateToUrl(targetUrl)
     }
 
     fun deleteSearchHistoryItem(query: String) {
         _localState.update { it.copy(omniboxSuggestions = it.omniboxSuggestions - query) }
         viewModelScope.launch {
-            prefsManager.deleteSearchHistoryQuery(query)
+            runCatching { prefsManager.deleteSearchHistoryQuery(query) }
         }
         toast("Removed \"$query\" from search history")
     }
@@ -1143,7 +1407,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun clearAllSearchHistory() {
         _localState.update { it.copy(omniboxSuggestions = emptyList()) }
         viewModelScope.launch {
-            prefsManager.clearSearchHistory()
+            runCatching { prefsManager.clearSearchHistory() }
         }
         toast("Search history cleared")
     }
@@ -1155,18 +1419,42 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleStealthOnionMode() {
-        val next = !latestPrefs.stealthOnionModeEnabled
+        val next = !_localState.value.stealthStatus.isStealthEnabled
         playSound(if (next) BrowserSound.SHIELD_LOCK else BrowserSound.TOGGLE_OFF)
+        pendingStealthTarget = next
+        val epoch = routingEpoch.incrementAndGet()
+        routingJob?.cancel()
+        val updatedPrefs = latestPrefs.copy(stealthOnionModeEnabled = next)
+        latestPrefs = updatedPrefs
+        lastRoutingSignature = StealthRoutingSignature(
+            stealthEnabled = next,
+            proxyType = updatedPrefs.proxyType,
+            proxyHost = updatedPrefs.proxyHost,
+            proxyPort = updatedPrefs.proxyPort
+        )
+        _localState.update {
+            it.copy(
+                preferences = it.preferences.copy(stealthOnionModeEnabled = next),
+                stealthStatus = it.stealthStatus.copy(
+                    isStealthEnabled = next,
+                    summary = if (next) "Enabling Stealth Shield…" else "Standard connection"
+                )
+            )
+        }
+        routingJob = viewModelScope.launch(Dispatchers.IO) {
+            val routing = StealthOnionController.applyRouting(
+                stealthEnabled = next,
+                proxyType = updatedPrefs.proxyType,
+                proxyHost = updatedPrefs.proxyHost,
+                proxyPort = updatedPrefs.proxyPort
+            )
+            if (isActive && routingEpoch.get() == epoch) {
+                _localState.update { it.copy(stealthStatus = routing) }
+            }
+        }
         viewModelScope.launch {
             prefsManager.setBooleanFlag(PrefKeys.STEALTH_ONION_MODE, next)
-            val status = StealthOnionController.applyRouting(
-                stealthEnabled = next,
-                proxyType = latestPrefs.proxyType,
-                proxyHost = latestPrefs.proxyHost,
-                proxyPort = latestPrefs.proxyPort
-            )
-            _localState.update { it.copy(stealthStatus = status) }
-            val msg = if (next) status.summary else "Stealth Onion Mode OFF"
+            val msg = if (next) "Stealth Onion Mode ON" else "Stealth Onion Mode OFF"
             toast(msg)
             speakIfEnabled(if (next) "Stealth Onion Mode enabled. Device fingerprint hidden." else "Stealth Onion Mode turned off.")
         }
@@ -1285,12 +1573,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun searchWithEngine(query: String, engine: SearchEngineEntity) {
         val q = query.trim()
         if (q.isEmpty()) return
-        val state = _localState.value
-        val isGhost = state.isGhostModeView || state.activeTab?.isGhost == true
-        if (!isGhost) {
-            viewModelScope.launch { prefsManager.recordSearchHistoryQuery(q) }
+        runCatching {
+            val state = _localState.value
+            val isGhost = state.isGhostModeView || state.activeTab?.isGhost == true
+            if (!isGhost) {
+                viewModelScope.launch {
+                    runCatching { prefsManager.recordSearchHistoryQuery(q) }
+                }
+            }
+            navigateToUrl(OmniboxIntelligence.buildSearchUrl(engine, q))
+        }.onFailure { e ->
+            android.util.Log.e("BrowserViewModel", "searchWithEngine failed", e)
+            toast("Could not start search")
         }
-        navigateToUrl(OmniboxIntelligence.buildSearchUrl(engine, q))
     }
 
     fun navigateToUrl(url: String) {
@@ -1298,69 +1593,94 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val safeUrl = url.trim()
         if (safeUrl.isEmpty()) return
 
-        // Evaluate 18+ Protection + Website Lock BEFORE navigating
-        val adultCheck = AdultContentProtectionEngine.checkUrl(safeUrl, latestPrefs.adultContentProtectionEnabled)
-        if (adultCheck.isBlocked) {
+        runCatching {
+            // Evaluate 18+ Protection + Website Lock BEFORE navigating
+            val adultCheck = AdultContentProtectionEngine.checkUrl(safeUrl, latestPrefs.adultContentProtectionEnabled)
+            if (adultCheck.isBlocked) {
+                updateTab(active.id) {
+                    it.copy(isHome = false, isLoading = false, adultBlockedDomain = adultCheck.domain, adultBlockedCategory = adultCheck.category)
+                }
+                _localState.update { it.copy(activeOverlay = BrowserOverlay.NONE, omniboxSuggestions = emptyList()) }
+                queueBlockedMetrics(adultBlocks = 1L)
+                return
+            }
+
+            val lockDecision = websiteLockController.evaluateTopLevelNavigation(
+                tabId = active.id,
+                currentUrl = active.url,
+                destinationUrl = safeUrl,
+                hasUserGesture = true,
+                isRedirect = false,
+                isNewWindowRequest = false,
+                prefs = latestPrefs,
+                adBlocker = adBlocker
+            )
+            when (lockDecision) {
+                is NavigationDecision.BlockByWebsiteLock -> {
+                    handleWebsiteLockBlock(active.id, lockDecision.destinationUrl, lockDecision.destinationDomain, lockDecision.reason)
+                    _localState.update { it.copy(activeOverlay = BrowserOverlay.NONE) }
+                    return
+                }
+                is NavigationDecision.BlockMalicious -> {
+                    _localState.update {
+                        it.copy(
+                            activeOverlay = BrowserOverlay.NONE,
+                            pendingHarmfulSitePrompt = HarmfulSitePromptState(
+                                tabId = active.id,
+                                url = lockDecision.destinationUrl,
+                                domain = lockDecision.destinationDomain,
+                                reason = lockDecision.reason,
+                                isDangerousDownload = false
+                            )
+                        )
+                    }
+                    playSound(BrowserSound.SHIELD_LOCK)
+                    return
+                }
+                else -> Unit
+            }
+
             updateTab(active.id) {
-                it.copy(isHome = false, isLoading = false, adultBlockedDomain = adultCheck.domain, adultBlockedCategory = adultCheck.category)
+                it.copy(
+                    url = safeUrl,
+                    isHome = false,
+                    isLoading = true,
+                    progress = 5,
+                    isReaderMode = false,
+                    blockedCount = 0,
+                    adultBlockedDomain = null,
+                    adultBlockedCategory = null,
+                    sslErrorHost = null,
+                    sslErrorMessage = null,
+                    rendererCrashed = false
+                )
             }
-            _localState.update { it.copy(activeOverlay = BrowserOverlay.NONE, omniboxSuggestions = emptyList()) }
-            viewModelScope.launch { prefsManager.recordBlockedMetrics(adultBlocks = 1L) }
-            return
-        }
-
-        val lockDecision = websiteLockController.evaluateTopLevelNavigation(
-            tabId = active.id,
-            currentUrl = active.url,
-            destinationUrl = safeUrl,
-            hasUserGesture = true,
-            isRedirect = false,
-            isNewWindowRequest = false,
-            prefs = latestPrefs,
-            adBlocker = adBlocker
-        )
-        when (lockDecision) {
-            is NavigationDecision.BlockByWebsiteLock -> {
-                handleWebsiteLockBlock(active.id, lockDecision.destinationUrl, lockDecision.destinationDomain, lockDecision.reason)
-                _localState.update { it.copy(activeOverlay = BrowserOverlay.NONE) }
-                return
+            playSound(BrowserSound.SEARCH_LAUNCH)
+            fullscreenController.exitFullscreen()
+            _localState.update {
+                it.copy(
+                    activeOverlay = BrowserOverlay.NONE,
+                    isToolbarHidden = false,
+                    isFullscreenVideo = false,
+                    omniboxSuggestions = emptyList(),
+                    instantAnswer = null
+                )
             }
-            is NavigationDecision.BlockMalicious -> {
-                toast("Blocked unsafe website: ${lockDecision.destinationDomain}")
-                return
+            getOrCreateWebEngine(active.id, autoLoadInitialUrl = false)?.let { eng ->
+                if (!eng.isEngineDestroyed()) {
+                    eng.onResume()
+                    runCatching { eng.webView.visibility = View.VISIBLE }
+                    eng.loadUrl(safeUrl)
+                    runCatching {
+                        eng.webView.requestLayout()
+                        eng.webView.invalidate()
+                    }
+                }
             }
-            else -> Unit
-        }
-
-        updateTab(active.id) {
-            it.copy(
-                url = safeUrl,
-                isHome = false,
-                isLoading = true,
-                progress = 5,
-                isReaderMode = false,
-                blockedCount = 0,
-                adultBlockedDomain = null,
-                adultBlockedCategory = null,
-                sslErrorHost = null,
-                sslErrorMessage = null,
-                rendererCrashed = false
-            )
-        }
-        playSound(BrowserSound.SEARCH_LAUNCH)
-        fullscreenController.exitFullscreen()
-        _localState.update {
-            it.copy(
-                activeOverlay = BrowserOverlay.NONE,
-                isToolbarHidden = false,
-                isFullscreenVideo = false,
-                omniboxSuggestions = emptyList(),
-                instantAnswer = null
-            )
-        }
-        getOrCreateWebEngine(active.id)?.let { eng ->
-            eng.onResume()
-            eng.loadUrl(safeUrl)
+        }.onFailure { e ->
+            android.util.Log.e("BrowserViewModel", "navigateToUrl failed for $safeUrl", e)
+            toast("Could not load page securely")
+            updateTab(active.id) { it.copy(isLoading = false, isHome = true) }
         }
     }
 
@@ -1445,8 +1765,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun pasteAndGo() {
-        val cm = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clip = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+        val app = getApplication<Application>()
+        val clip = runCatching {
+            val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val primary = cm?.primaryClip
+            if (primary != null && primary.itemCount > 0) {
+                primary.getItemAt(0)?.coerceToText(app)?.toString()?.trim().orEmpty()
+            } else {
+                ""
+            }
+        }.onFailure { e ->
+            android.util.Log.w("BrowserViewModel", "Clipboard read denied or unavailable", e)
+        }.getOrDefault("")
         if (clip.isNotBlank()) submitOmnibox(clip) else toast("Clipboard is empty")
     }
 
@@ -1494,7 +1824,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (!target.isHome) getOrCreateWebEngine(tabId)
         engines.forEach { (id, eng) ->
             eng.configureSettings(latestPrefs, isActiveTab = (id == tabId))
-            if (id == tabId) eng.onResume() else eng.onPause()
+            if (id == tabId) {
+                eng.onResume()
+                eng.webView.visibility = View.VISIBLE
+                eng.webView.requestLayout()
+                eng.webView.invalidate()
+            } else {
+                eng.onPause()
+            }
         }
     }
 
@@ -1606,7 +1943,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (!existing.isHome) getOrCreateWebEngine(existing.id)
             engines.forEach { (id, eng) ->
                 eng.configureSettings(latestPrefs, isActiveTab = (id == existing.id))
-                if (id == existing.id) eng.onResume() else eng.onPause()
+                if (id == existing.id) {
+                    eng.onResume()
+                    eng.webView.visibility = View.VISIBLE
+                    eng.webView.requestLayout()
+                    eng.webView.invalidate()
+                } else {
+                    eng.onPause()
+                }
             }
         } else {
             openNewTab(url = null, isGhost = ghost)
@@ -1662,7 +2006,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         engines.forEach { (id, eng) ->
             eng.configureSettings(latestPrefs, isActiveTab = (id == nextId))
-            if (id == nextId) eng.onResume() else eng.onPause()
+            if (id == nextId) {
+                eng.onResume()
+                eng.webView.visibility = View.VISIBLE
+                eng.webView.requestLayout()
+                eng.webView.invalidate()
+            } else {
+                eng.onPause()
+            }
         }
     }
 
@@ -1810,26 +2161,35 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             playSound(BrowserSound.BURN_SWEEP)
             speakIfEnabled("Clearing session data.")
             _localState.update { it.copy(isBurning = true, activeOverlay = BrowserOverlay.NONE) }
-            fullscreenController.exitFullscreen()
-            val activeViews = engines.values.map { it.webView }
-            BurnVaultController.burnSession(getApplication(), latestPrefs, repos, activeViews)
-            if (latestPrefs.burnHistory) {
-                prefsManager.clearSearchHistory()
+            try {
+                fullscreenController.exitFullscreen()
+                val activeViews = engines.values.map { it.webView }
+                metricsFlushJob?.cancel()
+                pendingAds.set(0L)
+                pendingTrackers.set(0L)
+                pendingBytes.set(0L)
+                pendingAiBlocks.set(0L)
+                pendingAdultBlocks.set(0L)
+                BurnVaultController.burnSession(getApplication(), latestPrefs, repos, activeViews)
+                if (latestPrefs.burnHistory) {
+                    prefsManager.clearSearchHistory()
+                }
+                delay(550L)
+                if (latestPrefs.burnTabs) {
+                    engines.values.forEach { runCatching { it.destroy() } }
+                    engines.clear()
+                    websiteLockController.clearAll()
+                    val fresh = BrowserTab(id = UUID.randomUUID().toString(), workspaceId = latestPrefs.activeWorkspaceId)
+                    _localState.update { it.copy(tabs = listOf(fresh), activeTabId = fresh.id, secondaryTabId = null, isSplitScreen = false) }
+                }
+                synchronized(logLock) {
+                    networkBuffer.clear()
+                    consoleBuffer.clear()
+                }
+                toast("Session burned cleanly")
+            } finally {
+                _localState.update { it.copy(isBurning = false, consoleLogs = emptyList(), networkLogs = emptyList(), isFullscreenVideo = false) }
             }
-            delay(550L)
-            if (latestPrefs.burnTabs) {
-                engines.values.forEach { it.destroy() }
-                engines.clear()
-                websiteLockController.clearAll()
-                val fresh = BrowserTab(id = UUID.randomUUID().toString(), workspaceId = latestPrefs.activeWorkspaceId)
-                _localState.update { it.copy(tabs = listOf(fresh), activeTabId = fresh.id, secondaryTabId = null, isSplitScreen = false) }
-            }
-            synchronized(logLock) {
-                networkBuffer.clear()
-                consoleBuffer.clear()
-            }
-            _localState.update { it.copy(isBurning = false, consoleLogs = emptyList(), networkLogs = emptyList(), isFullscreenVideo = false) }
-            toast("Session burned cleanly")
         }
     }
 
@@ -1893,6 +2253,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (clean.length > 8) {
             repos.bookmarks.save(BookmarkEntity(title = title.trim().ifBlank { OmniboxIntelligence.extractHost(clean) }, url = clean, isSpeedDial = isSpeedDial))
             if (isSpeedDial) toast("Shortcut added")
+        }
+    }
+
+    fun editBookmark(bm: BookmarkEntity, title: String, url: String) = viewModelScope.launch {
+        val clean = url.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
+        if (clean.length > 8) {
+            repos.bookmarks.update(bm.copy(title = title.trim().ifBlank { OmniboxIntelligence.extractHost(clean) }, url = clean))
+            toast("Shortcut updated")
         }
     }
 
@@ -2008,6 +2376,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         playSound(BrowserSound.TOGGLE_ON)
     }
 
+    fun resetAppearanceToDefaults() = viewModelScope.launch {
+        prefsManager.resetAppearanceToDefaults()
+        playSound(BrowserSound.TOGGLE_OFF)
+        toast("Appearance reset to default")
+    }
+
     fun selectSoundPack(pack: SoundPack) = viewModelScope.launch {
         prefsManager.setSoundPack(pack)
         BrowserSoundEngine.play(BrowserSound.TUTORIAL_STEP, pack, enabled = pack != SoundPack.OFF, volume = latestPrefs.soundVolume)
@@ -2025,7 +2399,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setDohProvider(provider: DohProvider) = viewModelScope.launch { prefsManager.setStringValue(PrefKeys.DOH_PROVIDER, provider.id) }
     fun setUserAgentPreset(preset: UserAgentPreset) = viewModelScope.launch { prefsManager.setStringValue(PrefKeys.UA_PRESET, preset.id) }
     fun togglePref(key: String, value: Boolean) = viewModelScope.launch {
-        prefsManager.setBooleanFlag(key, value)
+        if (!value && latestPrefs.userProfileMode.isMinorLocked &&
+            (key == PrefKeys.ADULT_PROTECTION || key == PrefKeys.ADULT_SAFESEARCH)
+        ) {
+            toast("Locked in Minor Mode — cannot be turned off")
+            return@launch
+        }
+        runCatching { prefsManager.setBooleanFlag(key, value) }
         playSound(if (value) BrowserSound.TOGGLE_ON else BrowserSound.TOGGLE_OFF)
     }
 
@@ -2113,10 +2493,202 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun toast(message: String) {
-        Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runCatching { Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show() }
+        } else {
+            mainHandler.post {
+                runCatching { Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show() }
+            }
+        }
+    }
+
+    // ---- Runtime Anti-Tamper Integrity, Harmful Site Shield & GitHub OTA Auto-Updater ----
+    fun verifyAppIntegrity() {
+        val result = RuntimeIntegrityGuard.verifyAppIntegrity(getApplication())
+        _localState.update { it.copy(integrityStatus = result) }
+    }
+
+    private fun startAutoUpdateMonitor() {
+        if (android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return
+        otaMonitorJob?.cancel()
+        otaMonitorJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(1_800L)
+            while (true) {
+                checkForUpdates(manual = false)
+                delay(6L * 60L * 60L * 1000L)
+            }
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_localState.value.otaCheckInProgress) return
+        viewModelScope.launch {
+            _localState.update { it.copy(otaCheckInProgress = true, otaError = null) }
+            val result = GitHubOtaUpdater.checkForLatestRelease(
+                client = ServiceLocator.okHttpClient,
+                currentVersionName = com.example.BuildConfig.VERSION_NAME
+            )
+            when (result) {
+                is OtaCheckResult.UpdateAvailable -> {
+                    _localState.update {
+                        it.copy(
+                            otaCheckInProgress = false,
+                            otaCandidate = result.candidate,
+                            isOtaDialogVisible = true,
+                            otaDownloadProgress = null,
+                            otaError = null,
+                            otaNeedsInstallPermission = false,
+                            otaStatusNote = "Update available: ${result.candidate.tagName}"
+                        )
+                    }
+                }
+                is OtaCheckResult.UpToDate -> {
+                    val note = "Up to date (v${result.currentVersion})"
+                    _localState.update {
+                        it.copy(
+                            otaCheckInProgress = false,
+                            isOtaDialogVisible = false,
+                            otaStatusNote = note
+                        )
+                    }
+                    if (manual) toast(note)
+                }
+                is OtaCheckResult.Error -> {
+                    _localState.update {
+                        it.copy(
+                            otaCheckInProgress = false,
+                            otaError = if (manual) result.message else null,
+                            otaStatusNote = if (manual) result.message else it.otaStatusNote
+                        )
+                    }
+                    if (manual) toast(result.message)
+                }
+            }
+        }
+    }
+
+    fun dismissOtaDialog() {
+        if (_localState.value.otaDownloadProgress != null) return
+        _localState.update {
+            it.copy(
+                isOtaDialogVisible = false,
+                otaError = null,
+                otaNeedsInstallPermission = false
+            )
+        }
+    }
+
+    fun startOtaUpdateNow() {
+        val candidate = _localState.value.otaCandidate ?: return
+        if (_localState.value.otaDownloadProgress != null) return
+        viewModelScope.launch {
+            _localState.update {
+                it.copy(
+                    otaDownloadProgress = OtaDownloadProgress(0L, candidate.apkSizeBytes, "Connecting to GitHub Releases…"),
+                    otaError = null,
+                    otaNeedsInstallPermission = false
+                )
+            }
+            val result = GitHubOtaUpdater.downloadAndVerifyApk(
+                context = getApplication(),
+                client = ServiceLocator.okHttpClient,
+                candidate = candidate
+            ) { progress ->
+                _localState.update { it.copy(otaDownloadProgress = progress) }
+            }
+            result.onSuccess { apkFile ->
+                pendingOtaApkFile = apkFile
+                _localState.update { it.copy(otaDownloadProgress = null) }
+                launchPendingOtaInstall()
+            }.onFailure { err ->
+                _localState.update {
+                    it.copy(
+                        otaDownloadProgress = null,
+                        otaError = err.message ?: "Update download failed"
+                    )
+                }
+            }
+        }
+    }
+
+    fun launchPendingOtaInstall(): android.content.Intent? {
+        val apkFile = pendingOtaApkFile ?: return null
+        val launchRes = GitHubOtaUpdater.launchApkInstaller(getApplication(), apkFile)
+        return when (launchRes) {
+            OtaInstallLaunchResult.InstallerOpened -> {
+                _localState.update { it.copy(isOtaDialogVisible = false, otaNeedsInstallPermission = false) }
+                null
+            }
+            is OtaInstallLaunchResult.NeedsInstallPermission -> {
+                _localState.update {
+                    it.copy(
+                        otaNeedsInstallPermission = true,
+                        otaError = "Please allow Ayush Khoj to install app updates in Android Settings, then tap again."
+                    )
+                }
+                launchRes.settingsIntent
+            }
+            is OtaInstallLaunchResult.Error -> {
+                _localState.update { it.copy(otaError = launchRes.message) }
+                null
+            }
+        }
+    }
+
+    fun closeHarmfulSite() {
+        val prompt = _localState.value.pendingHarmfulSitePrompt
+        _localState.update { it.copy(pendingHarmfulSitePrompt = null) }
+        if (prompt != null) {
+            engines[prompt.tabId]?.stopLoading()
+            updateTab(prompt.tabId) { it.copy(isLoading = false) }
+        }
+        if (!goBack()) {
+            goHome()
+        }
+    }
+
+    fun proceedHarmfulSiteAnyway() {
+        val prompt = _localState.value.pendingHarmfulSitePrompt ?: return
+        ThreatShieldEngine.allowOnce(prompt.url, prompt.domain)
+        _localState.update { it.copy(pendingHarmfulSitePrompt = null) }
+        if (prompt.isDangerousDownload) {
+            downloadEngine.enqueueAndStart(
+                url = prompt.url,
+                mimeType = prompt.mimeType.ifBlank { "application/octet-stream" },
+                sourcePageUrl = _localState.value.activeTab?.url.orEmpty()
+            )
+            toast("Downloading after explicit user confirmation…")
+        } else {
+            if (prompt.tabId == _localState.value.activeTabId) {
+                navigateToUrl(prompt.url)
+            } else {
+                engines[prompt.tabId]?.loadUrl(prompt.url)
+            }
+        }
     }
 
     override fun onCleared() {
+        otaMonitorJob?.cancel()
+        metricsFlushJob?.cancel()
+        val ads = pendingAds.getAndSet(0L)
+        val trackers = pendingTrackers.getAndSet(0L)
+        val bytes = pendingBytes.getAndSet(0L)
+        val ai = pendingAiBlocks.getAndSet(0L)
+        val adult = pendingAdultBlocks.getAndSet(0L)
+        if (ads > 0L || trackers > 0L || bytes > 0L || ai > 0L || adult > 0L) {
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                runCatching {
+                    prefsManager.recordBlockedMetrics(
+                        ads = ads,
+                        trackers = trackers,
+                        bytesSaved = bytes,
+                        aiBlocks = ai,
+                        adultBlocks = adult
+                    )
+                }
+            }
+        }
+        hostContextRef.clear()
         performanceMonitor.stopFrameMonitoring()
         fullscreenController.exitFullscreen()
         voiceGuide.release()
@@ -2125,6 +2697,51 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         engines.clear()
         websiteLockController.clearAll()
         super.onCleared()
+    }
+
+    private data class StealthRoutingSignature(
+        val stealthEnabled: Boolean,
+        val proxyType: String,
+        val proxyHost: String,
+        val proxyPort: Int
+    )
+
+    private data class EngineSettingsSignature(
+        val keepUnifiedSessionsEnabled: Boolean,
+        val gamingModeEnabled: Boolean,
+        val httpsOnlyMode: Boolean,
+        val networkProfileMode: NetworkProfileMode,
+        val ultraDataSaverEnabled: Boolean,
+        val forceHardwareLockdownEnabled: Boolean,
+        val stealthOnionModeEnabled: Boolean,
+        val webTextZoomPercent: Int,
+        val userAgentPreset: UserAgentPreset,
+        val customUserAgent: String,
+        val performanceProfileMode: PerformanceProfileMode,
+        val blockThirdPartyCookies: Boolean,
+        val smartOAuthCookiesEnabled: Boolean,
+        val forcedDarkModeGlobal: Boolean,
+        val safeBrowsingCheckEnabled: Boolean
+    ) {
+        companion object {
+            fun from(prefs: BrowserPreferences) = EngineSettingsSignature(
+                keepUnifiedSessionsEnabled = prefs.keepUnifiedSessionsEnabled,
+                gamingModeEnabled = prefs.gamingModeEnabled,
+                httpsOnlyMode = prefs.httpsOnlyMode,
+                networkProfileMode = prefs.networkProfileMode,
+                ultraDataSaverEnabled = prefs.ultraDataSaverEnabled,
+                forceHardwareLockdownEnabled = prefs.forceHardwareLockdownEnabled,
+                stealthOnionModeEnabled = prefs.stealthOnionModeEnabled,
+                webTextZoomPercent = prefs.webTextZoomPercent,
+                userAgentPreset = prefs.userAgentPreset,
+                customUserAgent = prefs.customUserAgent,
+                performanceProfileMode = prefs.performanceProfileMode,
+                blockThirdPartyCookies = prefs.blockThirdPartyCookies,
+                smartOAuthCookiesEnabled = prefs.smartOAuthCookiesEnabled,
+                forcedDarkModeGlobal = prefs.forcedDarkModeGlobal,
+                safeBrowsingCheckEnabled = prefs.safeBrowsingCheckEnabled
+            )
+        }
     }
 
     private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)

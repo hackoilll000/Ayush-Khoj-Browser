@@ -1,6 +1,6 @@
 package com.example.privacy
 
-import android.net.Uri
+import androidx.core.net.toUri
 
 /**
  * BETA TESTING: Heuristic filter designed to reduce suspected AI-generated content,
@@ -51,7 +51,7 @@ object AiContentFilter {
     fun enhanceSearchUrlForHumanWeb(rawUrl: String): String {
         if (!rawUrl.startsWith("https://", true)) return rawUrl
         return runCatching {
-            val uri = Uri.parse(rawUrl)
+            val uri = rawUrl.toUri()
             val host = uri.host?.lowercase().orEmpty()
             when {
                 host.contains("google.") && uri.path?.startsWith("/search") == true && uri.getQueryParameter("udm") == null -> {

@@ -1,47 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ayush Khoj</string>
-    <string name="brand_code_name">AetherBrowse</string>
-    <string name="brand_tagline">Precision Privacy Browser</string>
-
-    <!-- Navigation & Core Actions -->
-    <string name="nav_home">Home</string>
-    <string name="nav_tabs">Tabs</string>
-    <string name="nav_bookmarks">Bookmarks</string>
-    <string name="nav_history">History</string>
-    <string name="nav_downloads">Downloads</string>
-    <string name="nav_settings">Settings</string>
-    <string name="action_search_hint">Search or enter address</string>
-    <string name="action_burn">Burn Session</string>
-    <string name="action_new_tab">New Tab</string>
-    <string name="action_ghost_mode">Ghost Mode</string>
-    <string name="action_shield">Privacy Shield</string>
-    <string name="action_customize">Customization Studio</string>
-
-    <!-- Phase 1 Command Center Preview -->
-    <string name="foundation_badge">PHASE 1 · FOUNDATION READY</string>
-    <string name="stat_ads_blocked">Ads Blocked</string>
-    <string name="stat_trackers_killed">Trackers Killed</string>
-    <string name="stat_data_saved">Data Saved</string>
-    <string name="stat_time_saved">Time Saved</string>
-    <string name="theme_selector_title">Signature Theme</string>
-    <string name="theme_obsidian">Obsidian</string>
-    <string name="theme_frosted">Frosted Glass</string>
-    <string name="theme_alabaster">Alabaster</string>
-    <string name="theme_eink">E-Ink Focus</string>
-    <string name="theme_material_you">Material You</string>
-    <string name="architecture_title">Core Subsystems Initialized</string>
-    <string name="subsys_room">Room Database · 9 Entities</string>
-    <string name="subsys_datastore">DataStore · Preferences &amp; Layout</string>
-    <string name="subsys_vault">Keystore Vault · AES-256-GCM</string>
-    <string name="subsys_theme">Theme Engine · 5 Luxury Presets</string>
-    <string name="subsys_ci">GitHub Actions · APK CI/CD</string>
-    <string name="corner_radius_label">Corner Radius</string>
-    <string name="glass_opacity_label">Surface Glass Opacity</string>
-    <string name="accent_palette_label">Accent Palette</string>
-    <string name="toolbar_density_label">Toolbar Density</string>
-    <string name="font_family_label">Typography</string>
-    <string name="quick_engines_title">Omnibox Quick-Switch</string>
 
     <!-- Notifications -->
     <string name="channel_downloads_name">Downloads</string>
@@ -53,16 +12,5 @@
 
     <!-- Content Descriptions -->
     <string name="cd_app_emblem">Ayush Khoj optical prism emblem</string>
-    <string name="cd_shield_status">Privacy Shield status</string>
-    <string name="cd_burn_session">Burn current browsing session</string>
-    <string name="cd_open_search">Focus omnibox search</string>
-    <string name="cd_workspace_icon">Workspace indicator</string>
-    <string name="cd_theme_swatch">Select theme preset</string>
-    <string name="cd_accent_swatch">Select accent color</string>
     <string name="cd_creator_photo">Portrait of creator Ayush Mondal, Class 9th</string>
-    <string name="creator_name">Ayush Mondal</string>
-    <string name="creator_grade">Class 9th · Creator &amp; Lead Architect</string>
-    <string name="copyright_line">© 2026 Ayush Mondal. All Rights Reserved.</string>
-    <string name="ai_filter_title">AI &amp; Synthetic Content Filter</string>
-    <string name="ai_filter_badge">BETA TESTING</string>
 </resources>

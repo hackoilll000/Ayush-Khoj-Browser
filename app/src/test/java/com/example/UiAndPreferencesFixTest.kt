@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -170,5 +170,73 @@ class UiAndPreferencesFixTest {
         composeRule.onNodeWithTag("collapse_dock_button").performClick()
         composeRule.onNodeWithTag("floating_dock_fab").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_menu").assertDoesNotExist()
+    }
+
+    @Test
+    fun `all 10 curated palettes enforce strict WCAG AA contrast on accent buttons`() {
+        com.example.core.config.ThemePreset.entries.forEach { preset ->
+            val accent = androidx.compose.ui.graphics.Color(preset.previewAccentHex)
+            val onAccent = com.example.ui.theme.LuxuryPalettes.accessibleOnColor(accent)
+            val ratio = com.example.ui.theme.LuxuryPalettes.contrastRatio(onAccent, accent)
+            assertTrue("Contrast below WCAG AA (4.5:1) for ${preset.label}: $ratio", ratio >= 4.5f)
+        }
+    }
+
+    @Test
+    fun `theme preset alignment, home styles, and resetAppearanceToDefaults persist cleanly`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsManager = PreferencesManager(context)
+
+        prefsManager.setThemePreset(com.example.core.config.ThemePreset.SOLAR_SAND)
+        prefsManager.setHomeUiStyle(com.example.core.config.HomeUiStyle.BENTO_GRID)
+
+        val custom = prefsManager.preferencesFlow.first()
+        assertEquals(com.example.core.config.ThemePreset.SOLAR_SAND, custom.themePreset)
+        assertEquals(com.example.core.config.ColorSurfaceMode.LIGHT, custom.colorSurfaceMode)
+        assertEquals(com.example.core.config.HomeUiStyle.BENTO_GRID, custom.homeUiStyle)
+
+        prefsManager.resetAppearanceToDefaults()
+        val reset = prefsManager.preferencesFlow.first()
+        assertEquals(com.example.core.config.ThemePreset.OBSIDIAN_PRO, reset.themePreset)
+        assertEquals(com.example.core.config.HomeUiStyle.CLEAN_DISCOVERY, reset.homeUiStyle)
+        assertEquals(com.example.core.config.ColorSurfaceMode.DARK, reset.colorSurfaceMode)
+    }
+
+    @Test
+    fun `interactive mini preview renders all 6 home style presets cleanly`() {
+        composeRule.setContent {
+            var selectedStyle by remember { mutableStateOf(com.example.core.config.HomeUiStyle.CLEAN_DISCOVERY) }
+            var selectedPalette by remember { mutableStateOf(com.example.core.config.ThemePreset.GUNMETAL_GOLD) }
+            AyushKhojTheme(preferences = BrowserPreferences(homeUiStyle = selectedStyle, themePreset = selectedPalette, reducedMotion = true)) {
+                androidx.compose.foundation.layout.Column {
+                    com.example.ui.components.InteractiveHomeMiniPreview(
+                        homeStyle = selectedStyle,
+                        themePreset = selectedPalette
+                    )
+                    com.example.core.config.HomeUiStyle.entries.forEach { style ->
+                        com.example.ui.components.HomeStylePresetCard(
+                            style = style,
+                            selected = style == selectedStyle,
+                            onClick = { selectedStyle = style },
+                            testTag = "test_style_${style.id}"
+                        )
+                    }
+                    com.example.ui.components.ThemePaletteCard(
+                        preset = com.example.core.config.ThemePreset.CREAMY_PORCELAIN,
+                        selected = selectedPalette == com.example.core.config.ThemePreset.CREAMY_PORCELAIN,
+                        onClick = { selectedPalette = com.example.core.config.ThemePreset.CREAMY_PORCELAIN },
+                        testTag = "test_palette_creamy"
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("live_theme_mini_preview").assertIsDisplayed()
+        com.example.core.config.HomeUiStyle.entries.forEach { style ->
+            composeRule.onNodeWithTag("test_style_${style.id}").performClick()
+            composeRule.onNodeWithTag("live_theme_mini_preview").assertIsDisplayed()
+        }
+        composeRule.onNodeWithTag("test_palette_creamy").performClick()
+        composeRule.onNodeWithTag("live_theme_mini_preview").assertIsDisplayed()
     }
 }

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.config.BrowserConfig
+import com.example.core.security.RuntimeIntegrityGuard
 import com.example.ui.panels.FullPanelScaffold
 import com.example.ui.theme.LocalAetherTokens
 
@@ -56,6 +57,9 @@ import com.example.ui.theme.LocalAetherTokens
 @Composable
 fun AboutCreatorScreen(onDismiss: () -> Unit) {
     val tokens = LocalAetherTokens.current
+    val verifiedIdentity = androidx.compose.runtime.remember {
+        RuntimeIntegrityGuard.sealAndVerifyCreatorIdentity()
+    }
 
     FullPanelScaffold(title = "About & Creator", onClose = onDismiss) {
         LazyColumn(
@@ -126,7 +130,7 @@ fun AboutCreatorScreen(onDismiss: () -> Unit) {
                         Spacer(modifier = Modifier.height(10.dp))
 
                         Text(
-                            text = BrowserConfig.AUTHOR_NAME,
+                            text = "${verifiedIdentity?.creatorName ?: BrowserConfig.AUTHOR_NAME}",
                             style = MaterialTheme.typography.headlineMedium.copy(
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = 0.5.sp
@@ -136,14 +140,14 @@ fun AboutCreatorScreen(onDismiss: () -> Unit) {
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Student of ${BrowserConfig.AUTHOR_GRADE}",
+                            text = "Student of ${verifiedIdentity?.creatorGrade ?: BrowserConfig.AUTHOR_GRADE}",
                             style = MaterialTheme.typography.titleMedium,
                             color = tokens.textSecondary,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Ayush Khoj (${BrowserConfig.CODE_NAME}) was conceived, designed, and built by Ayush Mondal of Class 9th to create a cleaner, faster, privacy-first personal search browser free from tracking bloat and cluttered interfaces.",
+                            text = "Ayush Khoj (${BrowserConfig.CODE_NAME}) was conceived, designed, and built by ${verifiedIdentity?.creatorName ?: BrowserConfig.AUTHOR_NAME} of ${verifiedIdentity?.creatorGrade ?: BrowserConfig.AUTHOR_GRADE} to create a cleaner, faster, privacy-first personal search browser free from tracking bloat and cluttered interfaces.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.textSecondary,
                             textAlign = TextAlign.Center
@@ -152,7 +156,7 @@ fun AboutCreatorScreen(onDismiss: () -> Unit) {
                         HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "${BrowserConfig.APP_DISPLAY_NAME} · v${BrowserConfig.VERSION_NAME} · ${BrowserConfig.PACKAGE_ID}",
+                            text = "${BrowserConfig.APP_DISPLAY_NAME} · v${com.example.BuildConfig.VERSION_NAME} · ${verifiedIdentity?.packageId ?: BrowserConfig.PACKAGE_ID}${if (verifiedIdentity != null) " · AES-256 Verified" else ""}",
                             style = MaterialTheme.typography.labelSmall,
                             color = tokens.textTertiary,
                             textAlign = TextAlign.Center

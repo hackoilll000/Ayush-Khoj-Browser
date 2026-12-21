@@ -1,6 +1,6 @@
 package com.example.privacy
 
-import android.net.Uri
+import androidx.core.net.toUri
 
 /**
  * Strips known advertising and cross-site tracking query parameters before loading or sharing URLs.
@@ -24,7 +24,7 @@ object UrlTrackingStripper {
         if (!rawUrl.startsWith("http://", true) && !rawUrl.startsWith("https://", true)) return rawUrl
         if (!rawUrl.contains('?')) return rawUrl
         return runCatching {
-            val uri = Uri.parse(rawUrl)
+            val uri = rawUrl.toUri()
             val paramNames = uri.queryParameterNames
             if (paramNames.isEmpty()) return rawUrl
 

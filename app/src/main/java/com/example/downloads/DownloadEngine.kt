@@ -10,6 +10,7 @@ import android.util.Base64
 import android.webkit.MimeTypeMap
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import com.example.core.config.DownloadCategory
 import com.example.core.config.DownloadStatus
 import com.example.core.preferences.BrowserPreferences
@@ -110,7 +111,7 @@ class DownloadEngine(
             return "media_${System.currentTimeMillis()}.$ext"
         }
         val pathSegment = runCatching {
-            android.net.Uri.parse(url).lastPathSegment
+            url.toUri().lastPathSegment
         }.getOrNull().orEmpty().substringBefore('?').replace(Regex("[^a-zA-Z0-9._-]"), "_")
         if (pathSegment.contains('.') && pathSegment.length > 3) return pathSegment.take(80)
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType.lowercase())

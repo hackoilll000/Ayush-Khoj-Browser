@@ -50,11 +50,20 @@ object OmniboxIntelligence {
     }
 
     fun buildSearchUrl(engine: SearchEngineEntity, query: String): String {
-        val encoded = URLEncoder.encode(query.trim(), Charsets.UTF_8.name())
-        return if (engine.searchUrlTemplate.contains("%s")) {
-            engine.searchUrlTemplate.replace("%s", encoded)
+        val cleanQuery = query.trim()
+        val encoded = runCatching {
+            URLEncoder.encode(cleanQuery, Charsets.UTF_8.name())
+        }.getOrElse {
+            cleanQuery.replace(" ", "+")
+        }
+        val template = engine.searchUrlTemplate.trim()
+        if (template.isEmpty()) {
+            return "https://www.google.com/search?q=$encoded"
+        }
+        return if (template.contains("%s")) {
+            template.replace("%s", encoded)
         } else {
-            "${engine.searchUrlTemplate}$encoded"
+            "$template$encoded"
         }
     }
 
@@ -63,13 +72,13 @@ object OmniboxIntelligence {
         engines: List<SearchEngineEntity>,
         defaultEngine: SearchEngineEntity,
         httpsOnly: Boolean = true
-    ): ResolvedOmniboxInput {
+    ): ResolvedOmniboxInput = runCatching {
         val trimmed = rawInput.trim()
-        if (trimmed.isEmpty()) return ResolvedOmniboxInput.OpenUrl("")
+        if (trimmed.isEmpty()) return@runCatching ResolvedOmniboxInput.OpenUrl("")
 
         // Block dangerous javascript: / data: execution entered directly in address bar
         if (trimmed.startsWith("javascript:", true) || trimmed.startsWith("vbscript:", true)) {
-            return ResolvedOmniboxInput.Search(defaultEngine, trimmed, buildSearchUrl(defaultEngine, trimmed))
+            return@runCatching ResolvedOmniboxInput.Search(defaultEngine, trimmed, buildSearchUrl(defaultEngine, trimmed))
         }
 
         // Check inline bang shortcut: e.g. "!ddg privacy" or "@yt lo-fi"
@@ -83,7 +92,7 @@ object OmniboxIntelligence {
             if (matchedEngine != null) {
                 val query = trimmed.substring(firstSpace + 1).trim()
                 if (query.isNotEmpty()) {
-                    return ResolvedOmniboxInput.Search(
+                    return@runCatching ResolvedOmniboxInput.Search(
                         engine = matchedEngine,
                         query = query,
                         resolvedUrl = buildSearchUrl(matchedEngine, query)
@@ -99,9 +108,13 @@ object OmniboxIntelligence {
             if (matched != null) {
                 val home = runCatching {
                     val uri = java.net.URI(matched.searchUrlTemplate.replace("%s", ""))
-                    "${uri.scheme}://${uri.host}"
+                    if (!uri.scheme.isNullOrBlank() && !uri.host.isNullOrBlank()) {
+                        "${uri.scheme}://${uri.host}"
+                    } else {
+                        "https://duckduckgo.com"
+                    }
                 }.getOrDefault("https://duckduckgo.com")
-                return ResolvedOmniboxInput.OpenUrl(home)
+                return@runCatching ResolvedOmniboxInput.OpenUrl(home)
             }
         }
 
@@ -115,13 +128,19 @@ object OmniboxIntelligence {
                 trimmed.startsWith("localhost", true) || ipv4Regex.matches(trimmed) -> "http://$trimmed"
                 else -> "https://$trimmed"
             }
-            return ResolvedOmniboxInput.OpenUrl(normalized)
+            return@runCatching ResolvedOmniboxInput.OpenUrl(normalized)
         }
 
-        return ResolvedOmniboxInput.Search(
+        ResolvedOmniboxInput.Search(
             engine = defaultEngine,
             query = trimmed,
             resolvedUrl = buildSearchUrl(defaultEngine, trimmed)
+        )
+    }.getOrElse {
+        ResolvedOmniboxInput.Search(
+            engine = defaultEngine,
+            query = rawInput.trim(),
+            resolvedUrl = buildSearchUrl(defaultEngine, rawInput.trim())
         )
     }
 

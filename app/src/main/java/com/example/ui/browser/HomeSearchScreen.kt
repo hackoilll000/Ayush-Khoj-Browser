@@ -87,6 +87,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,11 +97,13 @@ import coil.compose.AsyncImage
 import com.example.core.config.BackgroundStyle
 import com.example.core.config.BrowserConfig
 import com.example.core.config.DesignStylePreset
+import com.example.core.config.HomeUiStyle
 import com.example.core.config.UserProfileMode
 import com.example.data.local.entity.BookmarkEntity
 import com.example.data.local.entity.SearchEngineEntity
 import com.example.engine.OmniboxIntelligence
 import com.example.ui.components.BrandEmblem
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalAetherTokens
 import com.example.ui.theme.LuxuryPalettes
 import java.io.File
@@ -132,14 +135,14 @@ fun HomeSearchScreen(
     onSwitchMode: (isGhost: Boolean) -> Unit,
     onOpenWorkspaces: () -> Unit,
     onOpenAbout: () -> Unit,
+    modifier: Modifier = Modifier,
     onOpenDownloads: () -> Unit = {},
-    onTapFeedback: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onTapFeedback: () -> Unit = {}
 ) {
     val tokens = LocalAetherTokens.current
     val haptics = LocalHapticFeedback.current
     val prefs = state.preferences
-    val isSenior = prefs.userProfileMode == UserProfileMode.SENIOR
+    val isSenior = prefs.userProfileMode.isSeniorLike
     val activeEngine = state.activeSearchEngine
     val activeWorkspace = state.workspaces.firstOrNull { it.id == prefs.activeWorkspaceId }
     val isGhost = state.isGhostModeView || state.activeTab?.isGhost == true
@@ -185,13 +188,25 @@ fun HomeSearchScreen(
         label = "omnibox_scale"
     )
 
-    val squircleRadius = when (tokens.designStyle) {
-        DesignStylePreset.CYBERPUNK_TERMINAL -> 0.dp
-        DesignStylePreset.NEOBRUTALISM -> 8.dp
+    val homeStyle = tokens.homeStyle
+    val isGlassStyle = homeStyle == HomeUiStyle.GLASS_LUXURY
+    val isZenStyle = homeStyle == HomeUiStyle.MINIMAL_ZEN || tokens.designStyle == DesignStylePreset.MINIMAL_ZEN
+    val isCyberStyle = homeStyle == HomeUiStyle.NEON_CYBER || tokens.designStyle == DesignStylePreset.CYBERPUNK_TERMINAL
+    val isBentoStyle = homeStyle == HomeUiStyle.BENTO_GRID
+    val isCompactBottomStyle = homeStyle == HomeUiStyle.CLASSIC_COMPACT
+
+    val squircleRadius = when {
+        isCyberStyle -> 8.dp
+        tokens.designStyle == DesignStylePreset.NEOBRUTALISM -> 8.dp
+        isGlassStyle -> 20.dp
         else -> 18.dp
     }
     val omniboxShape = RoundedCornerShape(
-        if (tokens.designStyle == DesignStylePreset.CYBERPUNK_TERMINAL) 0.dp else 28.dp
+        when {
+            isCyberStyle -> 10.dp
+            isBentoStyle -> 16.dp
+            else -> 28.dp
+        }
     )
     val sortedShortcuts = remember(state.speedDial) {
         state.speedDial.sortedWith(compareBy<BookmarkEntity> { if (it.sortOrder < 0) 0 else 1 }.thenBy { it.sortOrder }.thenBy { it.id })
@@ -209,10 +224,10 @@ fun HomeSearchScreen(
             )
     ) {
         // Optional user custom wallpaper image with live Blur & Dim controls
-        if (!isGhost && prefs.backgroundStyle == BackgroundStyle.CUSTOM_IMAGE && !prefs.customWallpaperUri.isNullOrBlank()) {
-            val model: Any = remember(prefs.customWallpaperUri) {
-                val path = prefs.customWallpaperUri!!
-                if (path.startsWith("/")) File(path) else path
+        val customWallpaper = prefs.customWallpaperUri
+        if (!isGhost && prefs.backgroundStyle == BackgroundStyle.CUSTOM_IMAGE && !customWallpaper.isNullOrBlank()) {
+            val model: Any = remember(customWallpaper) {
+                if (customWallpaper.startsWith("/")) File(customWallpaper) else customWallpaper
             }
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && prefs.wallpaperBlur > 0.5f) {
                 Modifier.blur(prefs.wallpaperBlur.dp)
@@ -230,31 +245,59 @@ fun HomeSearchScreen(
                     .fillMaxSize()
                     .background(tokens.background.copy(alpha = prefs.wallpaperDim.coerceIn(0f, 0.88f)))
             )
-        } else if (!isGhost && prefs.spotlightGlowEnabled) {
-            // Subtle diffuse radial slate aura behind the geometric emblem (~25% opacity)
+        } else if (!isGhost && (prefs.spotlightGlowEnabled || isGlassStyle || isCyberStyle)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
-                        val shift = if (prefs.backgroundStyle == BackgroundStyle.OBSIDIAN_MESH && !tokens.reducedMotion) {
+                        val shift = if ((prefs.backgroundStyle == BackgroundStyle.OBSIDIAN_MESH || isGlassStyle) && !tokens.reducedMotion) {
                             (meshShift - 0.5f) * size.width * 0.14f
                         } else {
                             0f
                         }
-                        val auraColor = if (tokens.isLight) {
-                            tokens.primaryAccent.copy(alpha = 0.09f)
+                        if (isGlassStyle) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(modeAccent.copy(alpha = if (tokens.isLight) 0.14f else 0.22f), Color.Transparent),
+                                    center = Offset(size.width * 0.25f + shift, size.height * 0.22f),
+                                    radius = size.maxDimension * 0.45f
+                                ),
+                                radius = size.maxDimension * 0.45f,
+                                center = Offset(size.width * 0.25f + shift, size.height * 0.22f)
+                            )
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(tokens.secondaryAccent.copy(alpha = if (tokens.isLight) 0.12f else 0.18f), Color.Transparent),
+                                    center = Offset(size.width * 0.80f - shift, size.height * 0.68f),
+                                    radius = size.maxDimension * 0.42f
+                                ),
+                                radius = size.maxDimension * 0.42f,
+                                center = Offset(size.width * 0.80f - shift, size.height * 0.68f)
+                            )
                         } else {
-                            Color(0xFF1E293B).copy(alpha = 0.34f)
+                            val auraColor = if (tokens.isLight) {
+                                tokens.primaryAccent.copy(alpha = 0.09f)
+                            } else {
+                                Color(0xFF1E293B).copy(alpha = 0.34f)
+                            }
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(auraColor, Color.Transparent),
+                                    center = Offset(size.width * 0.5f + shift, size.height * 0.25f),
+                                    radius = size.maxDimension * 0.38f
+                                ),
+                                radius = size.maxDimension * 0.38f,
+                                center = Offset(size.width * 0.5f + shift, size.height * 0.25f)
+                            )
                         }
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(auraColor, Color.Transparent),
-                                center = Offset(size.width * 0.5f + shift, size.height * 0.25f),
-                                radius = size.maxDimension * 0.38f
-                            ),
-                            radius = size.maxDimension * 0.38f,
-                            center = Offset(size.width * 0.5f + shift, size.height * 0.25f)
-                        )
+                        if (isCyberStyle) {
+                            drawLine(
+                                color = modeAccent.copy(alpha = 0.45f),
+                                start = Offset(0f, 2f),
+                                end = Offset(size.width, 2f),
+                                strokeWidth = 4f
+                            )
+                        }
                     }
             )
         }
@@ -292,7 +335,7 @@ fun HomeSearchScreen(
                 )
             }
 
-            if (tokens.designStyle != DesignStylePreset.MINIMAL_ZEN) {
+            if (!isZenStyle) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
@@ -349,36 +392,114 @@ fun HomeSearchScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            if (!isCompactBottomStyle) {
+                Spacer(modifier = Modifier.height(if (isZenStyle) 52.dp else 26.dp))
+                BrandEmblem(size = if (isZenStyle) 64.dp else 76.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = if (isGhost) "Ghost Mode" else BrowserConfig.APP_DISPLAY_NAME,
+                    style = MaterialTheme.typography.displayMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (isSenior) 32.sp else 28.sp,
+                        letterSpacing = (-0.5).sp,
+                        fontFamily = if (isCyberStyle) JetBrainsMonoFamily else FontFamily.Default
+                    ),
+                    color = if (isGhost) Color(0xFFFFF7ED) else tokens.textPrimary,
+                    textAlign = TextAlign.Center
+                )
+                if (!isZenStyle) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isGhost) {
+                            "Zero history · Zero cookies · ID: खोज यूजर"
+                        } else if (prefs.forceHardwareLockdownEnabled) {
+                            "Cam/Mic/Loc Force Stopped · ID: खोज यूजर"
+                        } else {
+                            "Search faster · Logins stay connected across engines"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isGhost) tokens.burnEmber.copy(alpha = 0.88f) else tokens.textSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Spacer(modifier = Modifier.height(if (isZenStyle) 28.dp else 24.dp))
+            } else {
+                // Classic Compact keeps a compact header + shortcuts higher up so the search bar sits in thumb reach
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    BrandEmblem(size = 38.dp)
+                    Text(
+                        text = if (isGhost) "Ghost Mode" else BrowserConfig.APP_DISPLAY_NAME,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (isGhost) Color(0xFFFFF7ED) else tokens.textPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
 
-            // Clean vector-sharp hexagonal "A" magnifying-glass monogram
-            BrandEmblem(size = 76.dp)
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = if (isGhost) "Ghost Mode" else BrowserConfig.APP_DISPLAY_NAME,
-                style = MaterialTheme.typography.displayMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = if (isSenior) 32.sp else 28.sp,
-                    letterSpacing = (-0.5).sp
-                ),
-                color = if (isGhost) Color(0xFFFFF7ED) else tokens.textPrimary,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = if (isGhost) {
-                    "Zero history · Zero cookies · ID: खोज यूजर"
-                } else if (prefs.forceHardwareLockdownEnabled) {
-                    "Cam/Mic/Loc Force Stopped · ID: खोज यूजर"
-                } else {
-                    "Search faster · Logins stay connected across engines"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isGhost) tokens.burnEmber.copy(alpha = 0.88f) else tokens.textSecondary,
-                textAlign = TextAlign.Center
-            )
+            val renderShortcutsSection: @Composable () -> Unit = {
+                if (!isGhost && !isZenStyle) {
+                    val cols = prefs.speedDialColumns.coerceIn(3, 5)
+                    val tiles: List<BookmarkEntity?> = sortedShortcuts + listOf(null)
+                    Column(
+                        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        tiles.chunked(cols).forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                row.forEach { bm ->
+                                    if (bm != null) {
+                                        val selected = bm.id in selectedIds
+                                        SquircleShortcutItem(
+                                            bookmark = bm,
+                                            monochrome = prefs.monochromeEngineBadges,
+                                            tileShape = RoundedCornerShape(squircleRadius),
+                                            isMultiSelect = isMultiSelect,
+                                            isSelected = selected,
+                                            onClick = {
+                                                tap()
+                                                if (isMultiSelect) {
+                                                    selectedIds = if (selected) selectedIds - bm.id else selectedIds + bm.id
+                                                } else {
+                                                    onOpenSpeedDial(bm.url)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                if (prefs.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                actionTarget = bm
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            glassLook = isGlassStyle,
+                                            neonBorder = isCyberStyle
+                                        )
+                                    } else {
+                                        AddShortcutSquircle(
+                                            tileShape = RoundedCornerShape(squircleRadius),
+                                            onClick = { tap(); showAddDialog = true },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                                repeat(cols - row.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            if (isCompactBottomStyle && !isGhost) {
+                renderShortcutsSection()
+                Spacer(modifier = Modifier.height(18.dp))
+            }
 
             // Hero Floating 54dp Frosted Pill Omnibox
             Box(modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth().scale(omniboxScale)) {
@@ -402,11 +523,20 @@ fun HomeSearchScreen(
                         )
                         .testTag("center_search_bar"),
                     shape = omniboxShape,
-                    color = if (isGhost) Color(0xFF171216) else tokens.glassSurface,
-                    border = if (tokens.borderWidthDp > 0f) {
+                    color = when {
+                        isGhost -> Color(0xFF171216)
+                        isGlassStyle -> tokens.glassSurface
+                        else -> tokens.glassSurface
+                    },
+                    border = if (tokens.borderWidthDp > 0f || isCyberStyle || isGlassStyle) {
                         BorderStroke(
-                            width = if (prefs.aiSearchMode) 1.2.dp else tokens.borderWidthDp.dp,
-                            color = if (prefs.aiSearchMode || isGhost) modeAccent.copy(alpha = 0.65f) else tokens.hairlineBorder
+                            width = if (prefs.aiSearchMode || isCyberStyle) 1.3.dp else tokens.borderWidthDp.coerceAtLeast(0.9f).dp,
+                            color = when {
+                                isCyberStyle -> modeAccent.copy(alpha = 0.72f)
+                                prefs.aiSearchMode || isGhost -> modeAccent.copy(alpha = 0.65f)
+                                isGlassStyle -> if (tokens.isLight) Color(0xFF0F172A).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.22f)
+                                else -> tokens.hairlineBorder
+                            }
                         )
                     } else null
                 ) {
@@ -423,9 +553,9 @@ fun HomeSearchScreen(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(38.dp)
-                                .clip(CircleShape)
+                                .clip(if (isCyberStyle) RoundedCornerShape(8.dp) else CircleShape)
                                 .background(tokens.elevatedSurface)
-                                .border(0.6.dp, tokens.hairlineBorder, CircleShape)
+                                .border(0.6.dp, tokens.hairlineBorder, if (isCyberStyle) RoundedCornerShape(8.dp) else CircleShape)
                                 .clickable { tap(); onOpenAllEngines() }
                                 .testTag("search_engine_selector_pill"),
                             contentAlignment = Alignment.Center
@@ -448,10 +578,14 @@ fun HomeSearchScreen(
                         Text(
                             text = when {
                                 isGhost -> "Search privately…"
+                                isCyberStyle -> ">_ ${activeEngine.name.lowercase()} // type URL"
+                                isZenStyle -> "Quiet search…"
                                 prefs.aiSearchMode -> "Ask AI search anything…"
                                 else -> "Search ${activeEngine.name} or type URL"
                             },
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = if (isCyberStyle) JetBrainsMonoFamily else FontFamily.Default
+                            ),
                             color = tokens.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -479,7 +613,7 @@ fun HomeSearchScreen(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(CircleShape)
+                                .clip(if (isCyberStyle) RoundedCornerShape(8.dp) else CircleShape)
                                 .background(accentBrush),
                             contentAlignment = Alignment.Center
                         ) {
@@ -494,23 +628,116 @@ fun HomeSearchScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            if (!isZenStyle) {
+                Spacer(modifier = Modifier.height(10.dp))
 
-            // Lightweight ghost action pills directly below the omnibox
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GhostActionPill("Paste & Go", Icons.Outlined.ContentPasteGo, { tap(); onPasteAndGo() }, "home_paste_go_button")
-                GhostActionPill("Downloads", Icons.Outlined.Download, { tap(); onOpenDownloads() }, "home_downloads_button")
-                GhostActionPill("QR Share", Icons.Outlined.QrCode2, { tap(); onOpenQr() }, "home_qr_button")
+                // Lightweight ghost action pills directly below the omnibox
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GhostActionPill("Paste & Go", Icons.Outlined.ContentPasteGo, { tap(); onPasteAndGo() }, "home_paste_go_button")
+                    GhostActionPill("Downloads", Icons.Outlined.Download, { tap(); onOpenDownloads() }, "home_downloads_button")
+                    GhostActionPill("QR Share", Icons.Outlined.QrCode2, { tap(); onOpenQr() }, "home_qr_button")
+                }
+            }
+
+            // Neon Cyber live telemetry readout strip
+            if (isCyberStyle && !isGhost) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f).clickable { tap(); onOpenShield() },
+                        shape = RoundedCornerShape(8.dp),
+                        color = tokens.surface,
+                        border = BorderStroke(1.dp, modeAccent.copy(alpha = 0.55f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("SHIELD", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), color = modeAccent)
+                            Text("${prefs.totalAdsBlocked + prefs.totalTrackersKilled} BLK", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFamily), color = tokens.textPrimary)
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f).clickable { tap(); onToggleStealth() },
+                        shape = RoundedCornerShape(8.dp),
+                        color = tokens.surface,
+                        border = BorderStroke(1.dp, tokens.secondaryAccent.copy(alpha = 0.55f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("STEALTH", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), color = tokens.secondaryAccent)
+                            Text(if (prefs.stealthOnionModeEnabled) "ACTIVE" else "DIRECT", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontFamily = JetBrainsMonoFamily), color = tokens.textPrimary)
+                        }
+                    }
+                }
+            }
+
+            // Bento Grid modular summary cards
+            if (isBentoStyle && !isGhost) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1.2f).clickable { tap(); onOpenShield() },
+                        shape = RoundedCornerShape(18.dp),
+                        color = tokens.surface,
+                        border = BorderStroke(0.9.dp, tokens.hairlineBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(modeAccent.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.Shield, null, tint = modeAccent, modifier = Modifier.size(18.dp))
+                            }
+                            Column {
+                                Text("${prefs.totalAdsBlocked + prefs.totalTrackersKilled} Blocked", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = tokens.textPrimary)
+                                Text("Ads & Trackers stopped", style = MaterialTheme.typography.labelSmall, color = tokens.textSecondary)
+                            }
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(0.8f).clickable { tap(); onOpenDownloads() },
+                        shape = RoundedCornerShape(18.dp),
+                        color = tokens.surface,
+                        border = BorderStroke(0.9.dp, tokens.hairlineBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Outlined.Download, null, tint = tokens.primaryAccent, modifier = Modifier.size(18.dp))
+                            Column {
+                                Text("${state.downloads.size}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = tokens.textPrimary)
+                                Text("Vault", style = MaterialTheme.typography.labelSmall, color = tokens.textSecondary)
+                            }
+                        }
+                    }
+                }
             }
 
             // Cohesive horizontally scrollable segmented Search Engine Pill Strip
-            if (prefs.showQuickSwitchEngineBar && state.searchEngines.isNotEmpty()) {
+            if (!isZenStyle && prefs.showQuickSwitchEngineBar && state.searchEngines.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(16.dp))
                 LazyRow(
                     modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth(),
@@ -609,58 +836,9 @@ fun HomeSearchScreen(
                 }
             }
 
-            // Uniform 4-column Squircle Shortcut Grid (56x56dp, 18dp radius, #171E2C fill, long-press menu)
-            if (!isGhost) {
+            if (!isCompactBottomStyle && !isGhost && !isZenStyle) {
                 Spacer(modifier = Modifier.height(22.dp))
-                val cols = prefs.speedDialColumns.coerceIn(3, 5)
-                val tiles: List<BookmarkEntity?> = sortedShortcuts + listOf(null)
-                Column(
-                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    tiles.chunked(cols).forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            row.forEach { bm ->
-                                if (bm != null) {
-                                    val selected = bm.id in selectedIds
-                                    SquircleShortcutItem(
-                                        bookmark = bm,
-                                        monochrome = prefs.monochromeEngineBadges,
-                                        tileShape = RoundedCornerShape(squircleRadius),
-                                        isMultiSelect = isMultiSelect,
-                                        isSelected = selected,
-                                        onClick = {
-                                            tap()
-                                            if (isMultiSelect) {
-                                                selectedIds = if (selected) selectedIds - bm.id else selectedIds + bm.id
-                                            } else {
-                                                onOpenSpeedDial(bm.url)
-                                            }
-                                        },
-                                        onLongClick = {
-                                            if (prefs.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            actionTarget = bm
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                } else {
-                                    AddShortcutSquircle(
-                                        tileShape = RoundedCornerShape(squircleRadius),
-                                        onClick = { tap(); showAddDialog = true },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                            repeat(cols - row.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
+                renderShortcutsSection()
             }
 
             Spacer(modifier = Modifier.height(26.dp))
@@ -794,7 +972,9 @@ private fun SquircleShortcutItem(
     isSelected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    glassLook: Boolean = false,
+    neonBorder: Boolean = false
 ) {
     val tokens = LocalAetherTokens.current
     val isPinned = bookmark.sortOrder < 0
@@ -814,10 +994,23 @@ private fun SquircleShortcutItem(
             Surface(
                 modifier = Modifier.size(56.dp),
                 shape = tileShape,
-                color = if (tokens.isLight) Color.White else tokens.surface,
+                color = when {
+                    glassLook -> tokens.glassSurface
+                    tokens.isLight -> Color.White
+                    else -> tokens.surface
+                },
                 border = BorderStroke(
-                    width = if (isSelected) 1.8.dp else tokens.borderWidthDp.coerceAtLeast(0.8f).dp,
-                    color = if (isSelected) tokens.primaryAccent else tokens.hairlineBorder
+                    width = when {
+                        isSelected -> 1.8.dp
+                        neonBorder -> 1.2.dp
+                        else -> tokens.borderWidthDp.coerceAtLeast(0.8f).dp
+                    },
+                    color = when {
+                        isSelected -> tokens.primaryAccent
+                        neonBorder -> tokens.primaryAccent.copy(alpha = 0.55f)
+                        glassLook -> if (tokens.isLight) Color(0xFF0F172A).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.18f)
+                        else -> tokens.hairlineBorder
+                    }
                 )
             ) {
                 Box(contentAlignment = Alignment.Center) {

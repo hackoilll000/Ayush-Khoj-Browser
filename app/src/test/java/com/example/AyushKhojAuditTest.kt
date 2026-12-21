@@ -30,14 +30,16 @@ import org.robolectric.annotation.Config
 class AyushKhojAuditTest {
 
     @Test
-    fun `config identity and enums are complete for v2_4`() {
+    fun `config identity and enums are complete for v2_5`() {
         assertEquals("Ayush Khoj", BrowserConfig.APP_DISPLAY_NAME)
-        assertEquals("2.4.0", BrowserConfig.VERSION_NAME)
-        assertEquals(9, ThemePreset.entries.size)
-        assertEquals(4, HomeUiStyle.entries.size)
+        assertEquals("2.5.0", BrowserConfig.VERSION_NAME)
+        assertEquals(10, ThemePreset.entries.size)
+        assertEquals(6, HomeUiStyle.entries.size)
         assertEquals(4, SoundPack.entries.size)
         assertEquals(ThemePreset.TITANIUM_SLATE, ThemePreset.fromId("titanium_slate"))
         assertEquals(ThemePreset.SOLAR_SAND, ThemePreset.fromId("solar_sand"))
+        assertEquals(ThemePreset.CREAMY_PORCELAIN, ThemePreset.fromId("minimalist_porcelain"))
+        assertEquals(ThemePreset.OBSIDIAN_PRO, ThemePreset.fromId("obsidian_slate"))
         assertEquals(HomeUiStyle.CLEAN_DISCOVERY, HomeUiStyle.fromId("unknown"))
         assertEquals(SoundPack.CRYSTAL, SoundPack.fromId("unknown"))
     }

@@ -33,6 +33,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -41,8 +43,6 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Splitscreen
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.VolumeOff
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -258,7 +258,9 @@ fun TabSwitcherOverlay(
                                         onTogglePin = { onTogglePin(tab.id) },
                                         onToggleMute = { onToggleMute(tab.id) },
                                         onDuplicate = { onDuplicate(tab.id) },
-                                        modifier = Modifier.width(210.dp)
+                                        modifier = Modifier
+                                            .width(210.dp)
+                                            .height(176.dp)
                                     )
                                 }
                             }
@@ -355,7 +357,7 @@ private fun TabGridCard(
     onTogglePin: () -> Unit,
     onToggleMute: () -> Unit,
     onDuplicate: () -> Unit,
-    modifier: Modifier = Modifier.fillMaxWidth().height(176.dp)
+    modifier: Modifier = Modifier
 ) {
     val tokens = LocalAetherTokens.current
     Surface(
@@ -430,7 +432,7 @@ private fun TabGridCard(
                     Icon(Icons.Outlined.PushPin, contentDescription = "Pin", tint = if (tab.isPinned) tokens.primaryAccent else tokens.textTertiary, modifier = Modifier.size(15.dp))
                 }
                 IconButton(onClick = onToggleMute) {
-                    Icon(if (tab.isMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, contentDescription = "Mute", tint = if (tab.isMuted) tokens.burnEmber else tokens.textTertiary, modifier = Modifier.size(15.dp))
+                    Icon(if (tab.isMuted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = "Mute", tint = if (tab.isMuted) tokens.burnEmber else tokens.textTertiary, modifier = Modifier.size(15.dp))
                 }
                 IconButton(onClick = onDuplicate) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", tint = tokens.textTertiary, modifier = Modifier.size(15.dp))
@@ -469,7 +471,7 @@ private fun TabListRow(
                 Text(if (tab.isSleeping) "Sleeping · RAM saved" else (tab.url.ifBlank { "Home Command Center" }), style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = onTogglePin) { Icon(Icons.Outlined.PushPin, contentDescription = "Pin", tint = if (tab.isPinned) tokens.primaryAccent else tokens.textTertiary, modifier = Modifier.size(16.dp)) }
-            IconButton(onClick = onToggleMute) { Icon(if (tab.isMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, contentDescription = "Mute", tint = tokens.textTertiary, modifier = Modifier.size(16.dp)) }
+            IconButton(onClick = onToggleMute) { Icon(if (tab.isMuted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = "Mute", tint = tokens.textTertiary, modifier = Modifier.size(16.dp)) }
             IconButton(onClick = onDuplicate) { Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", tint = tokens.textTertiary, modifier = Modifier.size(16.dp)) }
             IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Close", tint = tokens.textSecondary, modifier = Modifier.size(18.dp)) }
         }

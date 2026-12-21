@@ -163,9 +163,9 @@ data class BrowserPreferences(
     val gamingModeEnabled: Boolean = false,
     val dnsCacheEnabled: Boolean = true,
 
-    // ---- 18+ Content Protection ----
-    val adultContentProtectionEnabled: Boolean = true,
-    val adultSafeSearchEnabled: Boolean = true,
+    // ---- 18+ Content Protection (OFF in Default mode; forced ON & locked in Minor mode) ----
+    val adultContentProtectionEnabled: Boolean = false,
+    val adultSafeSearchEnabled: Boolean = false,
     val adultPinLockEnabled: Boolean = false,
     val totalAdultBlocksCount: Long = 0L,
 

@@ -1,12 +1,13 @@
 package com.example.downloads
 
-import android.net.Uri
 import android.webkit.MimeTypeMap
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 enum class DetectedMediaType {
@@ -47,8 +48,8 @@ data class DetectedMediaInfo(
         if (width > 0 && height > 0) "$width × $height" else "Unknown"
 
     fun formatSize(): String = when {
-        contentLengthBytes >= 1_048_576L -> String.format("%.2f MB", contentLengthBytes / 1_048_576.0)
-        contentLengthBytes >= 1024L -> String.format("%.0f KB", contentLengthBytes / 1024.0)
+        contentLengthBytes >= 1_048_576L -> String.format(Locale.US, "%.2f MB", contentLengthBytes / 1_048_576.0)
+        contentLengthBytes >= 1024L -> String.format(Locale.US, "%.0f KB", contentLengthBytes / 1024.0)
         contentLengthBytes > 0L -> "$contentLengthBytes B"
         else -> "Unknown"
     }
@@ -277,7 +278,7 @@ object MediaDetectionEngine {
 
         val mime = mimeHint.ifBlank { inferMimeType(url, kind) }
         val mediaType = classifyType(url, mime, kind)
-        val domain = runCatching { Uri.parse(currentPageUrl).host ?: Uri.parse(url).host ?: "web" }.getOrDefault("web")
+        val domain = runCatching { currentPageUrl.toUri().host ?: url.toUri().host ?: "web" }.getOrDefault("web")
         val fileName = deriveFileName(url, mime, mediaType)
 
         val (downloadable, restriction, isSegmented) = evaluateDownloadEligibility(url, currentPageUrl, mediaType)
@@ -447,7 +448,7 @@ object MediaDetectionEngine {
             val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "png"
             return "inline_media_${System.currentTimeMillis()}.$ext"
         }
-        val segment = runCatching { Uri.parse(url).lastPathSegment }.getOrNull()
+        val segment = runCatching { url.toUri().lastPathSegment }.getOrNull()
             .orEmpty().substringBefore('?').replace(Regex("[^a-zA-Z0-9._-]"), "_")
         if (segment.contains('.') && segment.length > 3) return segment.take(72)
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)

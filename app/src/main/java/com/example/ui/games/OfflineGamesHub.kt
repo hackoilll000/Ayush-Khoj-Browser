@@ -22,8 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.Casino
-import androidx.compose.material.icons.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.Grid4x4
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RadioButtonChecked
@@ -55,7 +55,7 @@ import com.example.ui.panels.FullPanelScaffold
 import com.example.ui.theme.LocalAetherTokens
 
 enum class OfflineGameId(val title: String, val subtitle: String, val icon: ImageVector) {
-    DINO("Dino Run", "Jump obstacles & beat your high score", Icons.Outlined.DirectionsRun),
+    DINO("Dino Run", "Jump obstacles & beat your high score", Icons.AutoMirrored.Outlined.DirectionsRun),
     CARROM("Mini Carrom", "Drag striker with real 2D physics", Icons.Outlined.RadioButtonChecked),
     LUDO("Quick Ludo", "Dice race vs smart AI bot", Icons.Outlined.Casino),
     GAME_2048("Neon 2048", "Slide & merge matching tiles", Icons.Outlined.Grid4x4),

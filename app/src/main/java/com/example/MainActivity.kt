@@ -38,6 +38,8 @@ import com.example.ui.panels.BrowserMenuSheet
 import com.example.ui.panels.DevToolsPanel
 import com.example.ui.panels.DownloadsPanel
 import com.example.ui.panels.ExternalNavigationPromptDialog
+import com.example.ui.panels.GitHubOtaUpdateDialog
+import com.example.ui.panels.HarmfulSiteWarningDialog
 import com.example.ui.panels.HistoryPanel
 import com.example.ui.panels.InternalFileViewerDialog
 import com.example.ui.panels.McpHubPanel
@@ -47,6 +49,7 @@ import com.example.ui.panels.PerformanceCenterScreen
 import com.example.ui.panels.PrivacyShieldSheet
 import com.example.ui.panels.QrCodeDialog
 import com.example.ui.panels.SearchEnginesManagerSheet
+import com.example.ui.panels.SecurityTamperLockScreen
 import com.example.ui.panels.SslCertificateDialog
 import com.example.ui.panels.UserscriptsPanel
 import com.example.ui.panels.VideoSpeedSheet
@@ -78,9 +81,16 @@ class MainActivity : ComponentActivity() {
         viewModel.completeSafExport(destUri)
     }
 
+    private val installPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.launchPendingOtaInstall()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        viewModel.attachHostContext(this)
         handleIncomingIntent(intent)
 
         setContent {
@@ -129,24 +139,30 @@ class MainActivity : ComponentActivity() {
 
             AyushKhojTheme(preferences = state.preferences) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (state.isBootReady && !state.preferences.hasCompletedOnboarding) {
+                    val integrity = state.integrityStatus
+                    if (integrity != null && !integrity.isVerified) {
+                        SecurityTamperLockScreen(result = integrity)
+                    } else if (state.isBootReady && !state.preferences.hasCompletedOnboarding) {
                         OnboardingScreen(
                             searchEngines = state.searchEngines,
                             initialStyle = state.preferences.homeUiStyle,
                             initialTheme = state.preferences.themePreset,
                             initialSoundEnabled = state.preferences.soundEffectsEnabled,
                             initialTtsEnabled = state.preferences.ttsGuideEnabled,
+                            initialProfile = state.preferences.userProfileMode,
                             voiceGuide = viewModel.voiceGuide,
                             onPreviewStyle = viewModel::selectHomeUiStyle,
                             onPreviewTheme = viewModel::selectTheme,
-                            onComplete = { normalId, ghostId, uiStyle, themePreset, soundEnabled, ttsEnabled ->
+                            onPreviewProfile = { mode -> viewModel.selectUserProfileMode(mode, showToast = false) },
+                            onComplete = { normalId, ghostId, uiStyle, themePreset, soundEnabled, ttsEnabled, profileMode ->
                                 viewModel.completeOnboarding(
                                     normalEngineId = normalId,
                                     ghostEngineId = ghostId,
                                     homeUiStyle = uiStyle,
                                     themePreset = themePreset,
                                     soundEffectsEnabled = soundEnabled,
-                                    ttsGuideEnabled = ttsEnabled
+                                    ttsGuideEnabled = ttsEnabled,
+                                    userProfileMode = profileMode
                                 )
                             }
                         )
@@ -310,6 +326,36 @@ class MainActivity : ComponentActivity() {
                             AdultPinVerifyDialog(
                                 onVerify = { pin -> viewModel.toggleAdultProtection(enable = false, pinAttempt = pin) },
                                 onDismiss = viewModel::dismissAdultPinPrompt
+                            )
+                        }
+
+                        // Real-Time Malicious / Phishing / Dangerous Binary Pre-Load Warning Pop-Out
+                        state.pendingHarmfulSitePrompt?.let { harmfulPrompt ->
+                            HarmfulSiteWarningDialog(
+                                prompt = harmfulPrompt,
+                                onCloseSite = viewModel::closeHarmfulSite,
+                                onProceedAnyway = viewModel::proceedHarmfulSiteAnyway
+                            )
+                        }
+
+                        // GitHub Releases In-App OTA Auto-Update Modal
+                        val otaCandidate = state.otaCandidate
+                        if (state.isOtaDialogVisible && otaCandidate != null) {
+                            GitHubOtaUpdateDialog(
+                                candidate = otaCandidate,
+                                downloadProgress = state.otaDownloadProgress,
+                                errorMessage = state.otaError,
+                                needsInstallPermission = state.otaNeedsInstallPermission,
+                                onUpdateNow = viewModel::startOtaUpdateNow,
+                                onOpenInstallPermission = {
+                                    val intent = viewModel.launchPendingOtaInstall()
+                                    if (intent != null) {
+                                        runCatching { installPermissionLauncher.launch(intent) }.onFailure {
+                                            Toast.makeText(this@MainActivity, "Open Settings -> Install unknown apps", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
+                                onLater = viewModel::dismissOtaDialog
                             )
                         }
                     }

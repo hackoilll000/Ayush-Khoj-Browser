@@ -8,10 +8,14 @@ import android.webkit.WebSettings
 import com.example.core.config.DohProvider
 import com.example.core.config.NetworkProfileMode
 import com.example.core.preferences.BrowserPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.Connection
 import okhttp3.Dns
@@ -60,6 +64,9 @@ class NetworkOptimizationEngine(
     private data class CachedDnsEntry(val addresses: List<InetAddress>, val expiresAtMs: Long)
 
     private val dnsCache = ConcurrentHashMap<String, CachedDnsEntry>()
+    private val statsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var lastStatsRefreshMs = 0L
     private val _diagnostics = MutableStateFlow(NetworkDiagnosticsSnapshot())
     val diagnostics: StateFlow<NetworkDiagnosticsSnapshot> = _diagnostics.asStateFlow()
 
@@ -218,7 +225,13 @@ class NetworkOptimizationEngine(
         if (durationMs >= 0L) {
             _diagnostics.update { it.copy(lastPageLoadMs = durationMs) }
         }
-        refreshEnvironmentStats()
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastStatsRefreshMs >= 1_500L) {
+            lastStatsRefreshMs = now
+            statsScope.launch {
+                runCatching { refreshEnvironmentStats() }
+            }
+        }
     }
 
     fun refreshEnvironmentStats() {
@@ -266,7 +279,7 @@ class NetworkOptimizationEngine(
                 settings.blockNetworkImage = prefs.ultraDataSaverEnabled
             }
             NetworkProfileMode.DATA_SAVER -> {
-                settings.cacheMode = WebSettings.LOAD_CACHE_ONLY.let { WebSettings.LOAD_CACHE_ELSE_NETWORK }
+                settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
                 settings.loadsImagesAutomatically = false
                 settings.blockNetworkImage = prefs.ultraDataSaverEnabled
             }

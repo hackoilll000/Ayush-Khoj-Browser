@@ -48,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.set
 import com.example.core.utils.PageActionHelper
 import com.example.ui.theme.LocalAetherTokens
 import com.google.zxing.BarcodeFormat
@@ -69,10 +71,10 @@ fun QrCodeDialog(
             val size = 512
             val hints = mapOf(EncodeHintType.MARGIN to 1)
             val matrix = QRCodeWriter().encode(targetUrl, BarcodeFormat.QR_CODE, size, size, hints)
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val bmp = createBitmap(size, size)
             for (x in 0 until size) {
                 for (y in 0 until size) {
-                    bmp.setPixel(x, y, if (matrix.get(x, y)) AndroidColor.BLACK else AndroidColor.WHITE)
+                    bmp[x, y] = if (matrix.get(x, y)) AndroidColor.BLACK else AndroidColor.WHITE
                 }
             }
             bmp

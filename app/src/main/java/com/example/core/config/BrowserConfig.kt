@@ -8,15 +8,17 @@ object BrowserConfig {
     const val APP_DISPLAY_NAME = "Ayush Khoj"
     const val CODE_NAME = "AetherBrowse"
     const val PACKAGE_ID = "com.ayushkhoj.browser"
+    const val GITHUB_OWNER = "hackoilll000"
     const val REPO_NAME = "Ayush-Khoj-Browser"
-    const val VERSION_NAME = "2.4.0"
+    const val GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/$GITHUB_OWNER/$REPO_NAME/releases/latest"
+    const val VERSION_NAME = "2.5.0"
     const val AUTHOR_NAME = "Ayush Mondal"
     const val AUTHOR_GRADE = "Class 9th"
     const val COPYRIGHT_NOTICE = "© 2026 Ayush Mondal. All Rights Reserved."
     const val NO_COPY_NOTICE = "Original work by Ayush Mondal. Do not copy, clone, or redistribute without written permission."
     const val AI_FILTER_BETA_TAG = "BETA TESTING"
     const val DEFAULT_HOME_URL = "about:aether-home"
-    const val DEFAULT_USER_AGENT_TAG = "AyushKhoj/2.1"
+    const val DEFAULT_USER_AGENT_TAG = "AyushKhoj/2.5"
     const val MAX_LIVE_WEBVIEWS = 3
     const val MAX_CLOSED_TABS_VAULT = 100
     const val DATABASE_NAME = "ayush_khoj_browser.db"
@@ -27,27 +29,42 @@ object BrowserConfig {
 /**
  * Core architectural enums shared across data, engine, privacy, and UI layers.
  */
-enum class ThemePreset(val id: String, val label: String, val isLight: Boolean, val previewBgHex: Long, val previewSurfaceHex: Long, val previewAccentHex: Long, val previewAccentEndHex: Long) {
-    OBSIDIAN_PRO("obsidian_pro", "Obsidian Pro", false, 0xFF000000, 0xFF121214, 0xFF3B82F6, 0xFF60A5FA),
-    TITANIUM_SLATE("titanium_slate", "Titanium Slate", false, 0xFF111318, 0xFF1C2029, 0xFFE2E8F0, 0xFF38BDF8),
-    MIDNIGHT_AURORA("midnight_aurora", "Midnight Aurora", false, 0xFF0B0F19, 0xFF1A2235, 0xFF6366F1, 0xFFEC4899),
-    MINIMALIST_PORCELAIN("minimalist_porcelain", "Minimalist Porcelain", true, 0xFFF8FAFC, 0xFFFFFFFF, 0xFF2563EB, 0xFF3B82F6),
-    SOLAR_SAND("solar_sand", "Solar Sand", true, 0xFFFAF6F0, 0xFFFFFFFF, 0xFFC2410C, 0xFFEA580C),
-    SAGE_CREAM("sage_cream", "Sage & Cream", true, 0xFFF4F1EA, 0xFFFFFFFF, 0xFF059669, 0xFF10B981),
-    CYBER_AMBER("cyber_amber", "Cyber Amber", false, 0xFF0D0D0F, 0xFF18181B, 0xFFF59E0B, 0xFFFBBF24),
-    NORD_FROST("nord_frost", "Nord Frost", false, 0xFF2E3440, 0xFF3B4252, 0xFF88C0D0, 0xFF81A1C1),
-    OBSIDIAN_SLATE("obsidian_slate", "Obsidian Slate", false, 0xFF0B0E14, 0xFF151922, 0xFF3B82F6, 0xFF60A5FA);
+enum class ThemePreset(
+    val id: String,
+    val label: String,
+    val isLight: Boolean,
+    val previewBgHex: Long,
+    val previewSurfaceHex: Long,
+    val previewAccentHex: Long,
+    val previewAccentEndHex: Long
+) {
+    OBSIDIAN_PRO("obsidian_pro", "Obsidian Pro", false, 0xFF0A0D14, 0xFF131824, 0xFF3B82F6, 0xFF60A5FA),
+    GUNMETAL_GOLD("gunmetal_gold", "Gunmetal & Gold", false, 0xFF0D0E12, 0xFF181B22, 0xFFEAB308, 0xFFFDE047),
+    MIDNIGHT_AURORA("midnight_aurora", "Midnight Aurora", false, 0xFF070B19, 0xFF141C33, 0xFF8B5CF6, 0xFF22D3EE),
+    NORD_FROST("nord_frost", "Nord Frost", false, 0xFF242933, 0xFF2E3440, 0xFF88C0D0, 0xFF81A1C1),
+    CYBER_AMBER("cyber_amber", "Cyber Amber", false, 0xFF0B0B0D, 0xFF16161B, 0xFFF59E0B, 0xFFFBBF24),
+    TITANIUM_SLATE("titanium_slate", "Titanium Slate", false, 0xFF12151C, 0xFF1E232E, 0xFFE2E8F0, 0xFF7DD3FC),
+    CREAMY_PORCELAIN("creamy_porcelain", "Creamy Porcelain", true, 0xFFFAF8F5, 0xFFFFFFFF, 0xFF1D4ED8, 0xFF3B82F6),
+    SOLAR_SAND("solar_sand", "Solar Sand", true, 0xFFFCF7EE, 0xFFFFFFFF, 0xFFC2410C, 0xFFEA580C),
+    SAGE_CREAM("sage_cream", "Sage & Cream", true, 0xFFF4F6F0, 0xFFFFFFFF, 0xFF047857, 0xFF10B981),
+    OLED_PITCH_BLACK("oled_pitch_black", "OLED Pitch Black", false, 0xFF000000, 0xFF0B0D12, 0xFF60A5FA, 0xFFA5C8FF);
 
     companion object {
-        fun fromId(id: String): ThemePreset = entries.firstOrNull { it.id == id } ?: OBSIDIAN_PRO
+        fun fromId(id: String): ThemePreset = when (id) {
+            "minimalist_porcelain" -> CREAMY_PORCELAIN
+            "obsidian_slate" -> OBSIDIAN_PRO
+            else -> entries.firstOrNull { it.id == id } ?: OBSIDIAN_PRO
+        }
     }
 }
 
 enum class HomeUiStyle(val id: String, val label: String, val subtitle: String) {
-    CLEAN_DISCOVERY("clean_discovery", "Clean Discovery", "Airy classic search center & crisp shortcut grid"),
-    GLASS_LUXURY("glass_luxury", "Glass Luxury", "Translucent aurora cards & soft radial glow"),
-    MINIMAL_ZEN("minimal_zen", "Minimal Zen", "Quiet distraction-free focus & slim controls"),
-    NEON_CYBER("neon_cyber", "Neon Cyber", "Sharp technical borders & high-contrast accents");
+    CLEAN_DISCOVERY("clean_discovery", "Clean Discovery", "Spacious search bar & crisp 4×2 shortcuts"),
+    GLASS_LUXURY("glass_luxury", "Glass Luxury", "Frosted aurora cards & specular borders"),
+    MINIMAL_ZEN("minimal_zen", "Minimal Zen", "Centered focus pill & slim monochrome bar"),
+    NEON_CYBER("neon_cyber", "Neon Cyber", "Sharp technical borders & mono telemetry"),
+    BENTO_GRID("bento_grid", "Bento Grid", "Modular dashboard cards & live stats"),
+    CLASSIC_COMPACT("classic_compact", "Classic Compact", "Bottom omnibox & dense one-hand dock");
 
     companion object {
         fun fromId(id: String): HomeUiStyle = entries.firstOrNull { it.id == id } ?: CLEAN_DISCOVERY
@@ -289,13 +306,22 @@ enum class AnimationSpeedPreset(val id: String, val label: String, val multiplie
 }
 
 enum class UserProfileMode(val id: String, val label: String) {
+    MINOR("minor", "Minor (Kids)"),
     STUDENT("student", "Student Mode"),
-    ADULT("adult", "Adult / Professional"),
-    OLDER("older", "Senior / Large UI"),
-    SENIOR("senior", "Senior"),
-    DEFAULT("default", "All Features");
+    ADULT("adult", "Adult"),
+    OLDER("older", "Old / Senior"),
+    SENIOR("senior", "Old / Senior"),
+    DEFAULT("default", "Default");
+
+    val isSeniorLike: Boolean
+        get() = this == SENIOR || this == OLDER
+
+    val isMinorLocked: Boolean
+        get() = this == MINOR || this == STUDENT
 
     companion object {
+        val selectableModes: List<UserProfileMode> = listOf(DEFAULT, MINOR, ADULT, SENIOR)
+
         fun fromId(id: String): UserProfileMode = entries.firstOrNull { it.id == id } ?: DEFAULT
     }
 }

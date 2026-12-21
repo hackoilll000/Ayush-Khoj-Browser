@@ -23,17 +23,23 @@ object BurnVaultController {
     ) {
         withContext(Dispatchers.Main) {
             if (prefs.burnCookies) {
-                val cm = CookieManager.getInstance()
-                cm.removeAllCookies(null)
-                cm.flush()
+                runCatching {
+                    val cm = CookieManager.getInstance()
+                    cm.removeAllCookies(null)
+                    cm.flush()
+                }
             }
             if (prefs.burnWebStorage) {
-                WebStorage.getInstance().deleteAllData()
+                runCatching {
+                    WebStorage.getInstance().deleteAllData()
+                }
             }
             activeWebViews.forEach { wv ->
-                if (prefs.burnCache) wv.clearCache(true)
-                wv.clearHistory()
-                wv.clearFormData()
+                runCatching {
+                    if (prefs.burnCache) wv.clearCache(true)
+                    wv.clearHistory()
+                    wv.clearFormData()
+                }
             }
         }
         withContext(Dispatchers.IO) {
@@ -41,9 +47,9 @@ object BurnVaultController {
                 runCatching { context.cacheDir.deleteRecursively() }
             }
             if (prefs.burnHistory) {
-                repositories.history.clearAll()
+                runCatching { repositories.history.clearAll() }
             }
-            repositories.closedTabs.clearAll()
+            runCatching { repositories.closedTabs.clearAll() }
         }
     }
 }

@@ -1,4 +1,6 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.security.KeyStore
+import java.security.MessageDigest
 
 plugins {
   alias(libs.plugins.android.application)
@@ -16,10 +18,34 @@ android {
     applicationId = "com.ayushkhoj.browser"
     minSdk = 24
     targetSdk = 37
-    versionCode = 3
-    versionName = "2.1.0"
+    versionCode = 5
+    versionName = "2.5.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    fun computeKeystoreSha256(keystoreFile: File, storePass: String?, alias: String, type: String = "PKCS12"): String {
+      if (storePass.isNullOrEmpty() || !keystoreFile.exists()) return ""
+      return runCatching {
+        val ks = runCatching {
+          KeyStore.getInstance(type).apply {
+            keystoreFile.inputStream().use { load(it, storePass.toCharArray()) }
+          }
+        }.getOrElse {
+          KeyStore.getInstance("JKS").apply {
+            keystoreFile.inputStream().use { load(it, storePass.toCharArray()) }
+          }
+        }
+        val cert = ks.getCertificate(alias) ?: return@runCatching ""
+        val digest = MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+        digest.joinToString("") { "%02X".format(it) }
+      }.getOrDefault("")
+    }
+
+    val debugCertSha = computeKeystoreSha256(file("${rootDir}/debug.keystore"), "android", "androiddebugkey")
+    val releaseKsPath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+    val releaseCertSha = computeKeystoreSha256(file(releaseKsPath), System.getenv("STORE_PASSWORD"), "upload", "JKS")
+    buildConfigField("String", "TRUSTED_DEBUG_CERT_SHA256", "\"$debugCertSha\"")
+    buildConfigField("String", "TRUSTED_RELEASE_CERT_SHA256", "\"$releaseCertSha\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -108,6 +134,7 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.webkit)
   implementation(libs.androidx.biometric)
+  implementation(libs.androidx.fragment)
   implementation(libs.coil.compose)
   implementation(libs.zxing.core)
   // implementation(libs.converter.moshi)

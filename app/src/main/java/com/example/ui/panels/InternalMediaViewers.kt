@@ -6,6 +6,7 @@ import android.media.MediaPlayer
 import android.os.ParcelFileDescriptor
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.core.graphics.createBitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -586,10 +587,9 @@ private fun InternalPdfViewer(file: File) {
                         if (pageCount > 0) {
                             val idx = pageIndex.coerceIn(0, pageCount - 1)
                             renderer.openPage(idx).use { page ->
-                                val bmp = Bitmap.createBitmap(
+                                val bmp = createBitmap(
                                     (page.width * 2).coerceAtMost(2000),
-                                    (page.height * 2).coerceAtMost(2800),
-                                    Bitmap.Config.ARGB_8888
+                                    (page.height * 2).coerceAtMost(2800)
                                 )
                                 bmp.eraseColor(android.graphics.Color.WHITE)
                                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

@@ -1,9 +1,10 @@
 package com.example.privacy
 
-import android.net.Uri
 import android.webkit.CookieManager
+import androidx.core.net.toUri
 import java.net.IDN
 import java.util.concurrent.ConcurrentLinkedDeque
+import java.util.concurrent.atomic.AtomicLong
 
 data class AdultBlockedEvent(
     val id: Long,
@@ -31,7 +32,7 @@ data class AdultCheckResult(
  */
 object AdultContentProtectionEngine {
 
-    private var seq = 0L
+    private val seq = AtomicLong(0L)
     private val blockedHistory = ConcurrentLinkedDeque<AdultBlockedEvent>()
 
     private val adultDomains = hashSetOf(
@@ -62,7 +63,7 @@ object AdultContentProtectionEngine {
         if (trimmed.isEmpty() || trimmed.startsWith("about:") || trimmed.startsWith("data:")) {
             return AdultCheckResult(false)
         }
-        val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return AdultCheckResult(false)
+        val uri = runCatching { trimmed.toUri() }.getOrNull() ?: return AdultCheckResult(false)
         val rawHost = uri.host?.lowercase()?.trim()?.trimEnd('.').orEmpty()
         if (rawHost.isEmpty()) return AdultCheckResult(false)
 
@@ -103,41 +104,51 @@ object AdultContentProtectionEngine {
      * Enforces SafeSearch parameters on major search engines and YouTube Restricted Mode
      * when both 18+ Protection and SafeSearch are enabled.
      */
-    fun applySafeSearchAndRestrictedMode(rawUrl: String, protectionEnabled: Boolean, safeSearchEnabled: Boolean): String {
+    fun applySafeSearchAndRestrictedMode(
+        rawUrl: String,
+        protectionEnabled: Boolean,
+        safeSearchEnabled: Boolean,
+        isGhost: Boolean = false
+    ): String {
         if (!protectionEnabled || !safeSearchEnabled) return rawUrl
-        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return rawUrl
-        val host = uri.host?.lowercase().orEmpty()
+        return runCatching {
+            val uri = rawUrl.toUri()
+            if (uri.isOpaque) return@runCatching rawUrl
+            val host = uri.host?.lowercase().orEmpty()
 
-        return when {
-            host.contains("google.") && uri.path?.startsWith("/search") == true -> {
-                if (uri.getQueryParameter("safe") != "active") {
-                    uri.buildUpon().appendQueryParameter("safe", "active").build().toString()
-                } else rawUrl
-            }
-            host.contains("duckduckgo.com") -> {
-                if (uri.getQueryParameter("kp") != "1") {
-                    uri.buildUpon().appendQueryParameter("kp", "1").build().toString()
-                } else rawUrl
-            }
-            host.contains("bing.com") && uri.path?.startsWith("/search") == true -> {
-                if (uri.getQueryParameter("adlt") != "strict") {
-                    uri.buildUpon().appendQueryParameter("adlt", "strict").build().toString()
-                } else rawUrl
-            }
-            host.contains("search.brave.com") -> {
-                if (uri.getQueryParameter("safesearch") != "strict") {
-                    uri.buildUpon().appendQueryParameter("safesearch", "strict").build().toString()
-                } else rawUrl
-            }
-            host.contains("youtube.com") -> {
-                runCatching {
-                    CookieManager.getInstance().setCookie("https://www.youtube.com", "PREF=f2=8000000")
-                    CookieManager.getInstance().setCookie("https://m.youtube.com", "PREF=f2=8000000")
+            when {
+                host.contains("google.") && uri.path?.startsWith("/search") == true -> {
+                    if (uri.getQueryParameter("safe") != "active") {
+                        uri.buildUpon().appendQueryParameter("safe", "active").build().toString()
+                    } else rawUrl
                 }
-                rawUrl
+                host.contains("duckduckgo.com") -> {
+                    if (uri.getQueryParameter("kp") != "1") {
+                        uri.buildUpon().appendQueryParameter("kp", "1").build().toString()
+                    } else rawUrl
+                }
+                host.contains("bing.com") && uri.path?.startsWith("/search") == true -> {
+                    if (uri.getQueryParameter("adlt") != "strict") {
+                        uri.buildUpon().appendQueryParameter("adlt", "strict").build().toString()
+                    } else rawUrl
+                }
+                host.contains("search.brave.com") -> {
+                    if (uri.getQueryParameter("safesearch") != "strict") {
+                        uri.buildUpon().appendQueryParameter("safesearch", "strict").build().toString()
+                    } else rawUrl
+                }
+                host.contains("youtube.com") -> {
+                    if (!isGhost) {
+                        runCatching {
+                            CookieManager.getInstance().setCookie("https://www.youtube.com", "PREF=f2=8000000")
+                            CookieManager.getInstance().setCookie("https://m.youtube.com", "PREF=f2=8000000")
+                        }
+                    }
+                    rawUrl
+                }
+                else -> rawUrl
             }
-            else -> rawUrl
-        }
+        }.getOrDefault(rawUrl)
     }
 
     fun getBlockedHistory(): List<AdultBlockedEvent> = blockedHistory.toList()
@@ -147,7 +158,7 @@ object AdultContentProtectionEngine {
     }
 
     private fun recordBlocked(domain: String, category: String) {
-        blockedHistory.addFirst(AdultBlockedEvent(id = ++seq, domain = domain, category = category))
+        blockedHistory.addFirst(AdultBlockedEvent(id = seq.incrementAndGet(), domain = domain, category = category))
         while (blockedHistory.size > 100) {
             blockedHistory.pollLast()
         }

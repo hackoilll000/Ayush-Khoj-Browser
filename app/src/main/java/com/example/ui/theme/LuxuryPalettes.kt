@@ -1,7 +1,9 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.example.core.config.DesignStylePreset
+import com.example.core.config.HomeUiStyle
 import com.example.core.config.ThemePreset
 import com.example.core.config.UiDensityMode
 
@@ -39,6 +41,31 @@ object LuxuryPalettes {
         val b = (color.blue * 255).toInt().coerceIn(0, 255)
         return "#%02X%02X%02X".format(r, g, b)
     }
+
+    /**
+     * Exact WCAG 2.1 contrast ratio between two opaque colors (1.0f..21.0f).
+     */
+    fun contrastRatio(foreground: Color, background: Color): Float {
+        val l1 = foreground.luminance()
+        val l2 = background.luminance()
+        val lighter = maxOf(l1, l2)
+        val darker = minOf(l1, l2)
+        return (lighter + 0.05f) / (darker + 0.05f)
+    }
+
+    /**
+     * Selects dark obsidian ink (#0B0E14) or crisp white (#FFFFFF) to guarantee strict
+     * WCAG AA+ legibility over any accent, gradient, or surface color.
+     */
+    fun accessibleOnColor(background: Color): Color {
+        val darkCharcoal = Color(0xFF0B0E14)
+        val crispWhite = Color(0xFFFFFFFF)
+        return if (contrastRatio(darkCharcoal, background) >= contrastRatio(crispWhite, background)) {
+            darkCharcoal
+        } else {
+            crispWhite
+        }
+    }
 }
 
 /**
@@ -48,6 +75,7 @@ object LuxuryPalettes {
 data class AetherTokens(
     val preset: ThemePreset,
     val designStyle: DesignStylePreset,
+    val homeStyle: HomeUiStyle,
     val densityMode: UiDensityMode,
     val isLight: Boolean,
     val background: Color,

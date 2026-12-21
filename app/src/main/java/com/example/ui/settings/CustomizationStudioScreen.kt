@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Image
@@ -67,6 +66,7 @@ import com.example.core.config.BrowserConfig
 import com.example.core.config.BrowserFontPreset
 import com.example.core.config.ColorSurfaceMode
 import com.example.core.config.DesignStylePreset
+import com.example.core.config.HomeUiStyle
 import com.example.core.config.TabSwitcherStyle
 import com.example.core.config.ThemePreset
 import com.example.core.config.ToolbarDensity
@@ -76,6 +76,9 @@ import com.example.core.preferences.PrefKeys
 import com.example.ui.browser.BrowserUiState
 import com.example.ui.browser.BrowserViewModel
 import com.example.ui.components.GlassCard
+import com.example.ui.components.HomeStylePresetCard
+import com.example.ui.components.InteractiveHomeMiniPreview
+import com.example.ui.components.ThemePaletteCard
 import com.example.ui.panels.FullPanelScaffold
 import com.example.ui.panels.SmallPillChip
 import com.example.ui.theme.LocalAetherTokens
@@ -129,69 +132,46 @@ fun CustomizationStudioScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(bottom = 36.dp)
         ) {
-            // Live Real-Time Design Token Preview Card
+            // Live Interactive Mini Browser Preview
             item {
-                GlassCard(
+                Column(
                     modifier = Modifier.fillMaxWidth().testTag("studio_live_preview"),
-                    backgroundColor = tokens.background
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "LIVE PREVIEW · ${prefs.designStylePreset.label.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
-                            color = tokens.textTertiary
-                        )
-                        Text(
-                            text = BrowserConfig.APP_DISPLAY_NAME,
-                            style = MaterialTheme.typography.displayMedium,
-                            color = tokens.textPrimary
-                        )
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(tokens.cornerRadiusDp.dp),
-                            color = tokens.glassSurface,
-                            border = BorderStroke(tokens.borderWidthDp.coerceAtLeast(0.6f).dp, tokens.primaryAccent.copy(alpha = 0.45f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Search ${state.activeSearchEngine.name}…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = tokens.textSecondary
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (prefs.dynamicGradientEnabled) {
-                                                Brush.linearGradient(listOf(tokens.primaryAccent, tokens.secondaryAccent))
-                                            } else {
-                                                Brush.linearGradient(listOf(tokens.primaryAccent, tokens.primaryAccent))
-                                            }
-                                        )
-                                )
-                            }
-                        }
-                        Text(
-                            text = "Scale ${(prefs.uiScale * 100).toInt()}% · Radius ${tokens.cornerRadiusDp.toInt()}dp · ${prefs.uiDensityMode.label}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tokens.textTertiary
-                        )
-                    }
+                    InteractiveHomeMiniPreview(
+                        homeStyle = prefs.homeUiStyle,
+                        themePreset = prefs.themePreset,
+                        accentOverride = tokens.primaryAccent,
+                        secondaryAccentOverride = tokens.secondaryAccent,
+                        adsBlockedCount = (prefs.totalAdsBlocked + prefs.totalTrackersKilled).coerceAtLeast(1L)
+                    )
+                    Text(
+                        text = "Scale ${(prefs.uiScale * 100).toInt()}% · Radius ${tokens.cornerRadiusDp.toInt()}dp · ${prefs.uiDensityMode.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textTertiary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
                 }
             }
 
-            // 1. UI Design Style Presets (One-click switch)
+            // 1. Home Layout Style & Surface Presets
             item {
-                StudioSectionCard("1 · UI Design Style Presets") {
+                StudioSectionCard("1 · Home Layout & Design Presets") {
+                    HomeUiStyle.entries.chunked(2).forEach { pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { homeStyle ->
+                                HomeStylePresetCard(
+                                    style = homeStyle,
+                                    selected = prefs.homeUiStyle == homeStyle,
+                                    onClick = { viewModel.selectHomeUiStyle(homeStyle) },
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "studio_home_style_${homeStyle.id}"
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    Text("Surface Style", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -212,7 +192,7 @@ fun CustomizationStudioScreen(
                 }
             }
 
-            // 2. Color & Surface Mode
+            // 2. Color & Surface Mode (Balanced 2x5 Curated Palettes)
             item {
                 StudioSectionCard("2 · Color & Surface Mode") {
                     Row(
@@ -228,58 +208,20 @@ fun CustomizationStudioScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text("Palette Themes (${ThemePreset.entries.size})", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
+                    Text("Curated Palettes (${ThemePreset.entries.size})", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
                     ThemePreset.entries.chunked(2).forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             pair.forEach { preset ->
-                                val selected = prefs.themePreset == preset
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            viewModel.selectTheme(preset)
-                                            viewModel.selectAccent("auto")
-                                        },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color(preset.previewSurfaceHex),
-                                    border = BorderStroke(
-                                        width = if (selected) 2.dp else 0.7.dp,
-                                        color = if (selected) Color(preset.previewAccentHex) else Color(0x30FFFFFF)
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    Brush.linearGradient(
-                                                        listOf(Color(preset.previewAccentHex), Color(preset.previewAccentEndHex))
-                                                    )
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (selected) {
-                                                Icon(Icons.Outlined.Check, contentDescription = null, tint = Color(0xFF0B0E14), modifier = Modifier.size(12.dp))
-                                            }
-                                        }
-                                        Text(
-                                            text = preset.label,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = if (preset.isLight) Color(0xFF0F172A) else Color(0xFFF8FAFC),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                                ThemePaletteCard(
+                                    preset = preset,
+                                    selected = prefs.themePreset == preset,
+                                    onClick = { viewModel.selectTheme(preset) },
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "studio_palette_${preset.id}"
+                                )
                             }
                             if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
@@ -576,6 +518,23 @@ fun CustomizationStudioScreen(
                     if (themeJsonStatus.isNotBlank()) {
                         Text(themeJsonStatus, style = MaterialTheme.typography.labelSmall, color = tokens.statusSafe)
                     }
+                }
+            }
+
+            // 9. Reset to Default Appearance
+            item {
+                OutlinedButton(
+                    onClick = { viewModel.resetAppearanceToDefaults() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("studio_reset_defaults_button"),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, tokens.statusBlocked.copy(alpha = 0.55f))
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, tint = tokens.statusBlocked, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Reset Appearance to Default", color = tokens.statusBlocked, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

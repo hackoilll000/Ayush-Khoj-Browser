@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
-import java.io.IOException
 
 private val Context.browserDataStore: DataStore<Preferences> by preferencesDataStore(
     name = BrowserConfig.PREFERENCES_NAME
@@ -347,9 +346,7 @@ class PreferencesManager(private val context: Context) {
     }
 
     val preferencesFlow: Flow<BrowserPreferences> = context.browserDataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
+        .catch { emit(emptyPreferences()) }
         .map { prefs ->
             val slotsRaw = prefs[Keys.BOTTOM_SLOTS]
             val parsedSlots = if (!slotsRaw.isNullOrBlank()) {
@@ -476,8 +473,8 @@ class PreferencesManager(private val context: Context) {
                 gamingModeEnabled = prefs[Keys.GAMING_MODE] ?: false,
                 dnsCacheEnabled = prefs[Keys.DNS_CACHE_ENABLED] ?: true,
 
-                adultContentProtectionEnabled = prefs[Keys.ADULT_PROTECTION] ?: true,
-                adultSafeSearchEnabled = prefs[Keys.ADULT_SAFESEARCH] ?: true,
+                adultContentProtectionEnabled = prefs[Keys.ADULT_PROTECTION] ?: false,
+                adultSafeSearchEnabled = prefs[Keys.ADULT_SAFESEARCH] ?: false,
                 adultPinLockEnabled = prefs[Keys.ADULT_PIN_LOCK] ?: false,
                 totalAdultBlocksCount = prefs[Keys.TOTAL_ADULT_BLOCKS] ?: 0L,
 
@@ -512,10 +509,45 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setThemePreset(preset: ThemePreset) = context.browserDataStore.edit {
         it[Keys.THEME_PRESET] = preset.id
+        it[Keys.COLOR_SURFACE_MODE] = when {
+            preset.isLight -> ColorSurfaceMode.LIGHT.id
+            preset == ThemePreset.OLED_PITCH_BLACK -> ColorSurfaceMode.OLED_BLACK.id
+            else -> ColorSurfaceMode.DARK.id
+        }
+        it[Keys.ACCENT_HEX] = "auto"
     }
 
     suspend fun setHomeUiStyle(style: HomeUiStyle) = context.browserDataStore.edit {
         it[Keys.HOME_UI_STYLE] = style.id
+    }
+
+    suspend fun resetAppearanceToDefaults() = context.browserDataStore.edit {
+        it[Keys.THEME_PRESET] = ThemePreset.OBSIDIAN_PRO.id
+        it[Keys.HOME_UI_STYLE] = HomeUiStyle.CLEAN_DISCOVERY.id
+        it[Keys.DESIGN_STYLE_PRESET] = DesignStylePreset.GLASSMORPHISM.id
+        it[Keys.COLOR_SURFACE_MODE] = ColorSurfaceMode.DARK.id
+        it[Keys.ACCENT_HEX] = "auto"
+        it[Keys.DYNAMIC_GRADIENT] = true
+        it[Keys.CORNER_RADIUS] = 22f
+        it[Keys.GLASS_OPACITY] = 0.90f
+        it[Keys.BLUR_INTENSITY] = 22f
+        it[Keys.FONT_PRESET] = BrowserFontPreset.PLUS_JAKARTA_SANS.id
+        it[Keys.CUSTOM_FONT_PATH] = ""
+        it[Keys.UI_SCALE] = 1.0f
+        it[Keys.UI_DENSITY_MODE] = UiDensityMode.COMFORTABLE.id
+        it[Keys.ANIMATION_SPEED] = AnimationSpeedPreset.NORMAL_1X.id
+        it[Keys.REDUCED_MOTION] = false
+        it[Keys.FLOATING_DOCK] = true
+        it[Keys.TOOLBAR_AT_TOP] = false
+        it[Keys.TOOLBAR_LAYOUT] = ToolbarLayoutMode.FLOATING_PILL.id
+        it[Keys.TOOLBAR_DENSITY] = ToolbarDensity.BALANCED.id
+        it[Keys.SPOTLIGHT_GLOW] = true
+        it[Keys.MONO_BADGES] = false
+        it[Keys.SPEED_DIAL_COLS] = 4
+        it[Keys.BACKGROUND_STYLE] = BackgroundStyle.SOLID.id
+        it[Keys.WALLPAPER_URI] = ""
+        it[Keys.WALLPAPER_BLUR] = 16f
+        it[Keys.WALLPAPER_DIM] = 0.45f
     }
 
     suspend fun setSoundPack(pack: SoundPack) = context.browserDataStore.edit {
@@ -567,12 +599,14 @@ class PreferencesManager(private val context: Context) {
     }
 
     suspend fun recordBlockedMetrics(ads: Long = 0L, trackers: Long = 0L, bytesSaved: Long = 0L, aiBlocks: Long = 0L, adultBlocks: Long = 0L) {
-        context.browserDataStore.edit {
-            if (ads > 0) it[Keys.TOTAL_ADS_BLOCKED] = (it[Keys.TOTAL_ADS_BLOCKED] ?: 0L) + ads
-            if (trackers > 0) it[Keys.TOTAL_TRACKERS_KILLED] = (it[Keys.TOTAL_TRACKERS_KILLED] ?: 0L) + trackers
-            if (bytesSaved > 0) it[Keys.TOTAL_BYTES_SAVED] = (it[Keys.TOTAL_BYTES_SAVED] ?: 0L) + bytesSaved
-            if (aiBlocks > 0) it[Keys.TOTAL_AI_BLOCKS] = (it[Keys.TOTAL_AI_BLOCKS] ?: 0L) + aiBlocks
-            if (adultBlocks > 0) it[Keys.TOTAL_ADULT_BLOCKS] = (it[Keys.TOTAL_ADULT_BLOCKS] ?: 0L) + adultBlocks
+        runCatching {
+            context.browserDataStore.edit {
+                if (ads > 0) it[Keys.TOTAL_ADS_BLOCKED] = (it[Keys.TOTAL_ADS_BLOCKED] ?: 0L) + ads
+                if (trackers > 0) it[Keys.TOTAL_TRACKERS_KILLED] = (it[Keys.TOTAL_TRACKERS_KILLED] ?: 0L) + trackers
+                if (bytesSaved > 0) it[Keys.TOTAL_BYTES_SAVED] = (it[Keys.TOTAL_BYTES_SAVED] ?: 0L) + bytesSaved
+                if (aiBlocks > 0) it[Keys.TOTAL_AI_BLOCKS] = (it[Keys.TOTAL_AI_BLOCKS] ?: 0L) + aiBlocks
+                if (adultBlocks > 0) it[Keys.TOTAL_ADULT_BLOCKS] = (it[Keys.TOTAL_ADULT_BLOCKS] ?: 0L) + adultBlocks
+            }
         }
     }
 
@@ -599,26 +633,32 @@ class PreferencesManager(private val context: Context) {
     suspend fun recordSearchHistoryQuery(query: String) {
         val clean = query.trim()
         if (clean.isBlank()) return
-        context.browserDataStore.edit { prefs ->
-            val current = decodeSearchHistoryJson(prefs[Keys.SEARCH_HISTORY_JSON])
-            val updated = listOf(clean) + current.filterNot { it.equals(clean, ignoreCase = true) }
-            prefs[Keys.SEARCH_HISTORY_JSON] = encodeSearchHistoryJson(updated.take(40))
+        runCatching {
+            context.browserDataStore.edit { prefs ->
+                val current = decodeSearchHistoryJson(prefs[Keys.SEARCH_HISTORY_JSON])
+                val updated = listOf(clean) + current.filterNot { it.equals(clean, ignoreCase = true) }
+                prefs[Keys.SEARCH_HISTORY_JSON] = encodeSearchHistoryJson(updated.take(40))
+            }
         }
     }
 
     suspend fun deleteSearchHistoryQuery(query: String) {
         val clean = query.trim()
         if (clean.isBlank()) return
-        context.browserDataStore.edit { prefs ->
-            val current = decodeSearchHistoryJson(prefs[Keys.SEARCH_HISTORY_JSON])
-            val updated = current.filterNot { it.equals(clean, ignoreCase = true) }
-            prefs[Keys.SEARCH_HISTORY_JSON] = encodeSearchHistoryJson(updated)
+        runCatching {
+            context.browserDataStore.edit { prefs ->
+                val current = decodeSearchHistoryJson(prefs[Keys.SEARCH_HISTORY_JSON])
+                val updated = current.filterNot { it.equals(clean, ignoreCase = true) }
+                prefs[Keys.SEARCH_HISTORY_JSON] = encodeSearchHistoryJson(updated)
+            }
         }
     }
 
     suspend fun clearSearchHistory() {
-        context.browserDataStore.edit { prefs ->
-            prefs[Keys.SEARCH_HISTORY_JSON] = "[]"
+        runCatching {
+            context.browserDataStore.edit { prefs ->
+                prefs[Keys.SEARCH_HISTORY_JSON] = "[]"
+            }
         }
     }
 

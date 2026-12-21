@@ -57,14 +57,41 @@
 # ---- ZXing QR Code ----
 -dontwarn com.google.zxing.**
 
-# ---- App Core Models & Backup DTOs ----
+# ---- R8 Safe Optimization Rules ----
+-allowaccessmodification
+
+# ---- AndroidX Lifecycle, ViewModel & DataStore ----
+-keep class * extends androidx.lifecycle.ViewModel {
+    <init>(...);
+}
+-keep class * extends androidx.lifecycle.AndroidViewModel {
+    <init>(android.app.Application);
+}
+-keep class androidx.datastore.** { *; }
+-dontwarn androidx.datastore.**
+
+# ---- WebView Clients & App Core Engines ----
+-keep class * extends android.webkit.WebViewClient { *; }
+-keep class * extends android.webkit.WebChromeClient { *; }
+-keep class com.example.AyushKhojApp { *; }
+-keep class com.example.MainActivity { *; }
+-keep class com.example.ui.browser.BrowserViewModel { *; }
+-keep class com.example.engine.** { *; }
+-keep class com.example.privacy.** { *; }
+
+# ---- App Core Models, OTA & Anti-Tamper Integrity ----
 -keep class com.example.data.local.entity.** { *; }
 -keep class com.example.core.config.** { *; }
 -keep class com.example.core.preferences.** { *; }
+-keep class com.example.update.** { *; }
+-keep class com.example.core.security.VerifiedCreatorIdentity { *; }
+-keep class com.example.core.security.IntegrityCheckResult { *; }
 
-# Strip verbose debug logs in release builds
+# Strip all verbose/debug/info logs in release builds
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
     public static int v(...);
     public static int d(...);
+    public static int i(...);
+    public static int w(...);
 }

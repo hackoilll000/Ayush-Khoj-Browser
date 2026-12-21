@@ -18,6 +18,8 @@ object PrivacyScripts {
     const val ANTI_FINGERPRINT_SCRIPT: String = """
         (function(){
             try {
+                if (window.__ayushAntiFpInit) return;
+                window.__ayushAntiFpInit = true;
                 const seed = Math.floor(Math.random() * 5) + 1;
                 const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
                 HTMLCanvasElement.prototype.toDataURL = function() {
@@ -51,15 +53,18 @@ object PrivacyScripts {
     const val STEALTH_IDENTITY_DEVICE_SHIELD_SCRIPT: String = """
         (function(){
             try {
+                if (window.__ayushStealthShieldInit) return;
+                window.__ayushStealthShieldInit = true;
+
                 // 1. Block WebRTC local/public IP leaks
                 const blockRtc = function(){ throw new Error('WebRTC disabled by Stealth Shield'); };
-                try { Object.defineProperty(window, 'RTCPeerConnection', { value: blockRtc, configurable: false }); } catch(e){}
-                try { Object.defineProperty(window, 'webkitRTCPeerConnection', { value: blockRtc, configurable: false }); } catch(e){}
-                try { Object.defineProperty(window, 'mozRTCPeerConnection', { value: blockRtc, configurable: false }); } catch(e){}
+                try { Object.defineProperty(window, 'RTCPeerConnection', { value: blockRtc, configurable: true }); } catch(e){}
+                try { Object.defineProperty(window, 'webkitRTCPeerConnection', { value: blockRtc, configurable: true }); } catch(e){}
+                try { Object.defineProperty(window, 'mozRTCPeerConnection', { value: blockRtc, configurable: true }); } catch(e){}
 
                 // 2. Deny Geolocation API cleanly so exact location is never leaked
                 if (navigator.geolocation) {
-                    const denyGeo = function(ok, err){ if (typeof err === 'function') err({ code: 1, message: 'Location hidden by Stealth Mode' }); };
+                    const denyGeo = function(ok, err){ if (typeof err === 'function') err({ code: 1, PERMISSION_DENIED: 1, message: 'Location hidden by Stealth Mode' }); };
                     try { Object.defineProperty(navigator.geolocation, 'getCurrentPosition', { value: denyGeo, configurable: true }); } catch(e){}
                     try { Object.defineProperty(navigator.geolocation, 'watchPosition', { value: denyGeo, configurable: true }); } catch(e){}
                 }
@@ -85,7 +90,25 @@ object PrivacyScripts {
                     def(navigator, 'getBattery', () => Promise.resolve({ charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1.0 }));
                 }
                 if (navigator.userAgentData) {
-                    def(navigator, 'userAgentData', { mobile: false, platform: 'Linux', brands: [] });
+                    const maskedBrands = [{ brand: 'Chromium', version: '131' }, { brand: 'Khoj', version: '2' }];
+                    def(navigator, 'userAgentData', {
+                        mobile: false,
+                        platform: 'Linux',
+                        brands: maskedBrands,
+                        getHighEntropyValues: function(){
+                            return Promise.resolve({
+                                architecture: 'x86',
+                                bitness: '64',
+                                brands: maskedBrands,
+                                mobile: false,
+                                model: '',
+                                platform: 'Linux',
+                                platformVersion: '6.0.0',
+                                uaFullVersion: '131.0.0.0'
+                            });
+                        },
+                        toJSON: function(){ return { mobile: false, platform: 'Linux', brands: maskedBrands }; }
+                    });
                 }
 
                 // 4. Mask timezone to UTC so region isn't inferred from system clock
@@ -299,52 +322,61 @@ object PrivacyScripts {
 
     const val COSMETIC_AD_FILTER_SCRIPT: String = """
         (function(){
-            if (document.getElementById('__aether_cosmetic')) return;
-            const style = document.createElement('style');
-            style.id = '__aether_cosmetic';
-            style.textContent = `
-                iframe[src*="doubleclick"], iframe[src*="googlesyndication"],
-                .adsbygoogle, [id^="google_ads_"], [class*="ad-banner"], [class*="ad-container"],
-                [data-ad-slot], [aria-label="Advertisement"], .sponsored-post, .taboola-widget,
-                .outbrain-widget, #outbrain_widget_0 { display: none !important; height: 0 !important; }
-            `;
-            document.documentElement.appendChild(style);
+            try {
+                const root = document.documentElement;
+                if (!root || document.getElementById('__aether_cosmetic')) return;
+                const style = document.createElement('style');
+                style.id = '__aether_cosmetic';
+                style.textContent = `
+                    iframe[src*="doubleclick"], iframe[src*="googlesyndication"],
+                    .adsbygoogle, [id^="google_ads_"], [class*="ad-banner"], [class*="ad-container"],
+                    [data-ad-slot], [aria-label="Advertisement"], .sponsored-post, .taboola-widget,
+                    .outbrain-widget, #outbrain_widget_0 { display: none !important; height: 0 !important; }
+                `;
+                root.appendChild(style);
+            } catch(e){}
         })();
     """
 
     const val COOKIE_CONSENT_DISMISS_SCRIPT: String = """
         (function(){
-            if (document.getElementById('__aether_cookie_hide')) return;
-            const style = document.createElement('style');
-            style.id = '__aether_cookie_hide';
-            style.textContent = `
-                #onetrust-banner-sdk, .onetrust-pc-dark-filter, #CybotCookiebotDialog,
-                .qc-cmp2-container, [id*="cookie-banner"], [class*="cookie-banner"],
-                [id*="cookie-consent"], [class*="cookie-consent"], .cc-window {
-                    display: none !important; opacity: 0 !important; pointer-events: none !important;
-                }
-            `;
-            document.documentElement.appendChild(style);
+            try {
+                const root = document.documentElement;
+                if (!root || document.getElementById('__aether_cookie_hide')) return;
+                const style = document.createElement('style');
+                style.id = '__aether_cookie_hide';
+                style.textContent = `
+                    #onetrust-banner-sdk, .onetrust-pc-dark-filter, #CybotCookiebotDialog,
+                    .qc-cmp2-container, [id*="cookie-banner"], [class*="cookie-banner"],
+                    [id*="cookie-consent"], [class*="cookie-consent"], .cc-window {
+                        display: none !important; opacity: 0 !important; pointer-events: none !important;
+                    }
+                `;
+                root.appendChild(style);
+            } catch(e){}
         })();
     """
 
     const val SMART_DARK_MODE_SCRIPT: String = """
         (function(){
-            if (document.getElementById('__aether_smart_dark')) return;
-            const style = document.createElement('style');
-            style.id = '__aether_smart_dark';
-            style.textContent = `
-                html { filter: invert(0.92) hue-rotate(180deg) !important; background: #0d0f12 !important; }
-                img, video, picture, canvas, svg, [style*="background-image"] {
-                    filter: invert(1) hue-rotate(180deg) !important;
-                }
-            `;
-            document.documentElement.appendChild(style);
+            try {
+                const root = document.documentElement;
+                if (!root || document.getElementById('__aether_smart_dark')) return;
+                const style = document.createElement('style');
+                style.id = '__aether_smart_dark';
+                style.textContent = `
+                    html { filter: invert(0.92) hue-rotate(180deg) !important; background: #0d0f12 !important; }
+                    img, video, picture, canvas, svg, [style*="background-image"] {
+                        filter: invert(1) hue-rotate(180deg) !important;
+                    }
+                `;
+                root.appendChild(style);
+            } catch(e){}
         })();
     """
 
     const val REMOVE_DARK_MODE_SCRIPT: String = """
-        (function(){ const el = document.getElementById('__aether_smart_dark'); if (el) el.remove(); })();
+        (function(){ try { const el = document.getElementById('__aether_smart_dark'); if (el) el.remove(); } catch(e){} })();
     """
 
     const val READER_MODE_EXTRACT_SCRIPT: String = """
@@ -418,6 +450,6 @@ object PrivacyScripts {
             .joinToString(", ")
         if (safeCss.isEmpty()) return ""
         val escaped = safeCss.replace("\\", "\\\\").replace("'", "\\'")
-        return "(function(){var s=document.createElement('style');s.textContent='$escaped{display:none!important;}';document.documentElement.appendChild(s);})();"
+        return "(function(){try{var r=document.documentElement;if(r){var s=document.createElement('style');s.textContent='$escaped{display:none!important;}';r.appendChild(s);}}catch(e){}})();"
     }
 }

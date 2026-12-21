@@ -167,7 +167,7 @@ fun BrowserMenuSheet(
                 add(MenuActionItem("Reader", Icons.Outlined.AutoStories) { viewModel.openReaderMode() })
                 add(MenuActionItem("Translate", Icons.Outlined.Translate) { viewModel.translateCurrentPage() })
                 add(MenuActionItem("Find Page", Icons.Outlined.FindInPage) { viewModel.setOverlay(BrowserOverlay.FIND_IN_PAGE) })
-                add(MenuActionItem(if (activeTab?.isDesktopMode == true) "Mobile Site" else "Desktop", Icons.Outlined.DesktopWindows, isActive = activeTab?.isDesktopMode == true) { viewModel.toggleDesktopMode(); onDismiss() })
+                add(MenuActionItem(if (activeTab.isDesktopMode) "Mobile Site" else "Desktop", Icons.Outlined.DesktopWindows, isActive = activeTab.isDesktopMode) { viewModel.toggleDesktopMode(); onDismiss() })
                 add(MenuActionItem("Video Speed", Icons.Outlined.Speed) { viewModel.setOverlay(BrowserOverlay.VIDEO_SPEED) })
                 add(MenuActionItem("Zap Element", Icons.Outlined.CleaningServices) { viewModel.activateElementZapper() })
                 add(MenuActionItem("Share URL", Icons.Outlined.Share) { viewModel.shareCurrentPage(); onDismiss() })

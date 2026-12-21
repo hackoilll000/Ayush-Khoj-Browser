@@ -15,7 +15,7 @@ import org.json.JSONObject
  */
 data class ThemeConfigJson(
     val schemaVersion: Int = 1,
-    val themePresetId: String = ThemePreset.OBSIDIAN_SLATE.id,
+    val themePresetId: String = ThemePreset.OBSIDIAN_PRO.id,
     val designStyleId: String = DesignStylePreset.GLASSMORPHISM.id,
     val colorSurfaceModeId: String = ColorSurfaceMode.DARK.id,
     val accentHex: String = "auto",

@@ -137,8 +137,8 @@ fun HairlineDivider(modifier: Modifier = Modifier) {
  */
 @Composable
 fun BrandEmblem(
-    size: Dp = 64.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    size: Dp = 64.dp
 ) {
     val tokens = LocalAetherTokens.current
     val cd = stringResource(R.string.cd_app_emblem)

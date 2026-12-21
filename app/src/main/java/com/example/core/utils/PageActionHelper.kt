@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.print.PrintAttributes
@@ -14,7 +13,9 @@ import android.provider.MediaStore
 import android.webkit.WebView
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
+import androidx.core.net.toUri
 import com.example.R
 import com.example.privacy.UrlTrackingStripper
 import java.io.File
@@ -33,7 +34,9 @@ object PageActionHelper {
             putExtra(Intent.EXTRA_TEXT, "$title\n$cleanUrl")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(Intent.createChooser(intent, "Share Clean URL").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Share Clean URL").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 
     fun printOrSavePdf(context: Context, webView: WebView, title: String) {
@@ -60,7 +63,7 @@ object PageActionHelper {
                 ?.coerceIn(webView.height.coerceAtLeast(1), 6000)
                 ?: webView.height.coerceAtLeast(1)
 
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(width, height)
             val canvas = Canvas(bitmap)
             webView.draw(canvas)
 
@@ -90,7 +93,7 @@ object PageActionHelper {
 
     fun pinWebAppShortcut(context: Context, title: String, url: String): Boolean {
         if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
             `package` = context.packageName
         }
         val shortcut = ShortcutInfoCompat.Builder(context, "pwa_${url.hashCode()}")

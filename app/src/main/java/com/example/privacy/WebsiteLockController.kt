@@ -1,5 +1,6 @@
 package com.example.privacy
 
+import androidx.core.net.toUri
 import com.example.core.config.WebsiteLockPolicy
 import com.example.core.config.WebsiteLockVisualState
 import com.example.core.preferences.BrowserPreferences
@@ -85,13 +86,6 @@ class WebsiteLockController {
         "popunder", "clickunder", "doubleclick.net/pcs/click", "adclick.",
         "redirect.php", "/out.php?", "aff_id=", "track.php?", "go.ad2up",
         "exoclick", "popads.net", "propellerads", "adsterra"
-    )
-
-    private val phishingAndScamDomains = setOf(
-        "login-verify-account.com", "secure-update-billing.com", "paypal-security-verify.net",
-        "appleid-unlock-alert.com", "amaz0n-support-claim.com", "microsoft-security-alert.win",
-        "free-nitro-gift.ru", "metamask-restore-wallet.io", "claim-airdrop-bonus.xyz",
-        "bank-kyc-update-now.in", "upi-cashback-reward.com"
     )
 
     fun updateExceptions(list: List<WebsiteExceptionEntity>) {
@@ -188,13 +182,16 @@ class WebsiteLockController {
         val destOrigin = parseNormalizedOrigin(trimmedDest)
             ?: return NavigationDecision.BlockByWebsiteLock(trimmedDest, "unknown", "Malformed or unsupported destination URL")
 
-        // 1. Malicious / Phishing check
-        if (prefs.phishingProtectionEnabled && isMaliciousOrPhishing(destOrigin.host, trimmedDest, adBlocker)) {
-            return NavigationDecision.BlockMalicious(
-                destinationUrl = trimmedDest,
-                destinationDomain = destOrigin.host,
-                reason = "Suspected phishing or malicious domain"
-            )
+        // 1. Real-Time Malicious / Phishing / Homograph / Dropper check
+        if (prefs.phishingProtectionEnabled) {
+            val threat = ThreatShieldEngine.assessNavigationUrl(trimmedDest, destOrigin.host, adBlocker)
+            if (threat != null) {
+                return NavigationDecision.BlockMalicious(
+                    destinationUrl = trimmedDest,
+                    destinationDomain = threat.host,
+                    reason = threat.reason
+                )
+            }
         }
 
         // 2. Website Lock check
@@ -270,16 +267,6 @@ class WebsiteLockController {
         return NavigationDecision.Allow
     }
 
-    private fun isMaliciousOrPhishing(host: String, fullUrl: String, adBlocker: AdBlockerEngine): Boolean {
-        val h = host.lowercase()
-        if (phishingAndScamDomains.any { h == it || h.endsWith(".$it") }) return true
-        if (adBlocker.isMaliciousHost(h)) return true
-        // Detect classic homograph/spoofing markers or credential-in-URL attacks (user@evil.com)
-        val authority = runCatching { URI(fullUrl).rawUserInfo }.getOrNull()
-        if (!authority.isNullOrBlank()) return true
-        return false
-    }
-
     private fun isSuspiciousUrl(url: String): Boolean {
         val lower = url.lowercase()
         return suspiciousRedirectKeywords.any { lower.contains(it) }
@@ -299,21 +286,21 @@ class WebsiteLockController {
             if (trimmed.isEmpty()) return null
             return runCatching {
                 val javaUri = runCatching { URI(trimmed) }.getOrNull()
-                val androidUri = android.net.Uri.parse(trimmed)
-                val scheme = (javaUri?.scheme ?: androidUri.scheme)?.lowercase()?.trim() ?: return null
+                val androidUri = runCatching { trimmed.toUri() }.getOrNull()
+                val scheme = (javaUri?.scheme ?: androidUri?.scheme)?.lowercase()?.trim() ?: "https"
                 if (scheme != "http" && scheme != "https") return null
 
-                val rawHost = (javaUri?.host ?: androidUri.host)
+                val rawHost = (javaUri?.host ?: androidUri?.host ?: runCatching { URI(if (trimmed.contains("://")) trimmed else "https://$trimmed").host }.getOrNull())
                     ?.trim()
                     ?.trimEnd('.')
                     ?.lowercase()
                     ?: return null
                 if (rawHost.isEmpty()) return null
-                val asciiHost = IDN.toASCII(rawHost, IDN.ALLOW_UNASSIGNED).lowercase()
+                val asciiHost = runCatching { IDN.toASCII(rawHost, IDN.ALLOW_UNASSIGNED).lowercase() }.getOrDefault(rawHost)
 
                 val parsedPort = when {
                     javaUri != null && javaUri.port > 0 -> javaUri.port
-                    androidUri.port > 0 -> androidUri.port
+                    androidUri != null && androidUri.port > 0 -> androidUri.port
                     else -> -1
                 }
                 val effectivePort = when {
@@ -335,7 +322,7 @@ class WebsiteLockController {
             return runCatching {
                 val origin = parseNormalizedOrigin(rawUrl) ?: return null
                 val javaUri = runCatching { URI(rawUrl.trim()).normalize() }.getOrNull()
-                val androidUri = android.net.Uri.parse(rawUrl.trim())
+                val androidUri = rawUrl.trim().toUri()
                 val path = (javaUri?.rawPath ?: androidUri.encodedPath).orEmpty().ifEmpty { "/" }
                 val query = (javaUri?.rawQuery ?: androidUri.encodedQuery)?.let { "?$it" }.orEmpty()
                 "${origin.originKey}$path$query"

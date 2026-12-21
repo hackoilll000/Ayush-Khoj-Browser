@@ -45,10 +45,12 @@ class BrowserUpgradeEnginesTest {
     }
 
     @Test
-    fun `default preferences enforce 18plus protection and private-only downloads`() {
+    fun `default preferences keep 18plus optional while enforcing private-only downloads and popup protection`() {
         val prefs = BrowserPreferences()
-        assertTrue(prefs.adultContentProtectionEnabled)
-        assertTrue(prefs.adultSafeSearchEnabled)
+        assertFalse(prefs.adultContentProtectionEnabled)
+        assertFalse(prefs.adultSafeSearchEnabled)
+        assertTrue(com.example.core.config.UserProfileMode.MINOR.isMinorLocked)
+        assertTrue(com.example.core.config.UserProfileMode.SENIOR.isSeniorLike)
         assertTrue(prefs.privateStorageDefaultOnly)
         assertTrue(prefs.blockUnwantedPopups)
         assertTrue(prefs.blockSuspiciousRedirects)

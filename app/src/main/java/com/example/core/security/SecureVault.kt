@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import com.example.core.config.BrowserConfig
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -13,6 +14,7 @@ import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Hardware-backed AndroidKeyStore AES-256-GCM vault replacing deprecated security-crypto alpha.
@@ -27,23 +29,41 @@ class SecureVault(context: Context) {
 
     private val secureRandom = SecureRandom()
 
-    private fun getOrCreateMasterKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        val existing = keyStore.getKey(KEY_ALIAS, null)
-        if (existing is SecretKey) return existing
+    @Volatile
+    private var cachedFallbackKey: SecretKey? = null
 
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .setRandomizedEncryptionRequired(true)
-            .build()
-        generator.init(spec)
-        return generator.generateKey()
+    private fun getOrCreateMasterKey(): SecretKey {
+        val androidKey = runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val existing = keyStore.getKey(KEY_ALIAS, null)
+            if (existing is SecretKey) return@runCatching existing
+
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+            generator.init(spec)
+            generator.generateKey()
+        }.getOrNull()
+        if (androidKey != null) return androidKey
+
+        cachedFallbackKey?.let { return it }
+        val encoded = prefs.getString(KEY_FALLBACK_MASTER, null)
+        if (!encoded.isNullOrBlank()) {
+            val bytes = runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull()
+            if (bytes != null && bytes.size == 32) {
+                return SecretKeySpec(bytes, KeyProperties.KEY_ALGORITHM_AES).also { cachedFallbackKey = it }
+            }
+        }
+        val keyBytes = ByteArray(32).also { secureRandom.nextBytes(it) }
+        prefs.edit { putString(KEY_FALLBACK_MASTER, Base64.encodeToString(keyBytes, Base64.NO_WRAP)) }
+        return SecretKeySpec(keyBytes, KeyProperties.KEY_ALGORITHM_AES).also { cachedFallbackKey = it }
     }
 
     fun putSecret(key: String, value: String) {
@@ -52,24 +72,46 @@ class SecureVault(context: Context) {
         val iv = cipher.iv
         val ciphertext = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         val encoded = Base64.encodeToString(iv + ciphertext, Base64.NO_WRAP)
-        prefs.edit().putString(key, encoded).apply()
+        prefs.edit { putString(key, encoded) }
     }
 
     fun getSecret(key: String): String? {
         val raw = prefs.getString(key, null) ?: return null
         return runCatching {
             val combined = Base64.decode(raw, Base64.NO_WRAP)
-            if (combined.size <= GCM_IV_LENGTH) return null
-            val iv = combined.copyOfRange(0, GCM_IV_LENGTH)
-            val ciphertext = combined.copyOfRange(GCM_IV_LENGTH, combined.size)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
-            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+            decryptBytes(combined)?.toString(Charsets.UTF_8)
         }.getOrNull()
     }
 
+    fun encryptBytes(plain: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey())
+        val iv = cipher.iv
+        val ciphertext = cipher.doFinal(plain)
+        return iv + ciphertext
+    }
+
+    fun decryptBytes(sealed: ByteArray): ByteArray? = runCatching {
+        if (sealed.size <= GCM_IV_LENGTH) return null
+        val iv = sealed.copyOfRange(0, GCM_IV_LENGTH)
+        val ciphertext = sealed.copyOfRange(GCM_IV_LENGTH, sealed.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+        cipher.doFinal(ciphertext)
+    }.getOrNull()
+
+    fun writeEncryptedFile(file: java.io.File, plainBytes: ByteArray) {
+        file.parentFile?.mkdirs()
+        file.writeBytes(encryptBytes(plainBytes))
+    }
+
+    fun readEncryptedFile(file: java.io.File): ByteArray? {
+        if (!file.exists() || !file.isFile) return null
+        return decryptBytes(file.readBytes())
+    }
+
     fun removeSecret(key: String) {
-        prefs.edit().remove(key).apply()
+        prefs.edit { remove(key) }
     }
 
     /**
@@ -124,7 +166,7 @@ class SecureVault(context: Context) {
     }
 
     fun clearAll() {
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
     }
 
     private fun pbkdf2(pin: String, salt: ByteArray): ByteArray {
@@ -142,6 +184,7 @@ class SecureVault(context: Context) {
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "ayush_khoj_vault_master_key"
+        private const val KEY_FALLBACK_MASTER = "vault_fallback_aes_master"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_IV_LENGTH = 12
         private const val GCM_TAG_BITS = 128

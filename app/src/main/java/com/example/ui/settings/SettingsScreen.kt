@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,8 +36,10 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -108,8 +111,16 @@ fun SettingsScreen(
                 SettingsNavCard(
                     icon = Icons.Outlined.Palette,
                     title = "Customization Studio",
-                    subtitle = "${prefs.themePreset.label} · ${prefs.fontPreset.label} · ${prefs.cornerRadiusDp.toInt()}dp radius",
+                    subtitle = "${prefs.homeUiStyle.label} · ${prefs.themePreset.label} · ${prefs.fontPreset.label}",
                     onClick = { viewModel.setOverlay(BrowserOverlay.CUSTOMIZATION) }
+                )
+            }
+            item {
+                SettingsNavCard(
+                    icon = Icons.Outlined.Replay,
+                    title = "Reset Appearance to Default",
+                    subtitle = "Restore Obsidian Pro palette, Clean Discovery layout & stock typography",
+                    onClick = { viewModel.resetAppearanceToDefaults() }
                 )
             }
             item {
@@ -124,7 +135,11 @@ fun SettingsScreen(
                 SettingsNavCard(
                     icon = Icons.Outlined.GppGood,
                     title = "18+ Content Protection",
-                    subtitle = if (prefs.adultContentProtectionEnabled) "Active (Default ON) · Blocked: ${prefs.totalAdultBlocksCount}" else "Disabled",
+                    subtitle = when {
+                        prefs.userProfileMode.isMinorLocked -> "Locked ON (Minor Mode) · Blocked: ${prefs.totalAdultBlocksCount}"
+                        prefs.adultContentProtectionEnabled -> "Active · Blocked: ${prefs.totalAdultBlocksCount}"
+                        else -> "Optional · Currently OFF"
+                    },
                     onClick = { viewModel.setOverlay(BrowserOverlay.ADULT_PROTECTION) }
                 )
             }
@@ -392,19 +407,77 @@ fun SettingsScreen(
                 }
             }
 
-            item { SectionLabel("18+ CONTENT PROTECTION") }
+            item { SectionLabel("USER PROFILE MODE") }
             item {
                 SettingsCard {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Active Mode: ${prefs.userProfileMode.label}",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = when {
+                                prefs.userProfileMode.isMinorLocked -> "18+ Protection is locked ON for child safety."
+                                prefs.userProfileMode.isSeniorLike -> "Large readable UI fonts and 130% web zoom enabled."
+                                prefs.userProfileMode == com.example.core.config.UserProfileMode.ADULT -> "Adult browsing mode — 18+ Protection is optional."
+                                else -> "Default mode — full customization, no restrictions, 18+ filter OFF by default."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textSecondary
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            com.example.core.config.UserProfileMode.selectableModes.forEach { mode ->
+                                val selected = mode == prefs.userProfileMode ||
+                                    (mode == com.example.core.config.UserProfileMode.SENIOR && prefs.userProfileMode.isSeniorLike) ||
+                                    (mode == com.example.core.config.UserProfileMode.MINOR && prefs.userProfileMode.isMinorLocked)
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { viewModel.selectUserProfileMode(mode, showToast = true) }
+                                        .testTag("settings_profile_${mode.id}"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) tokens.primaryAccent else tokens.elevatedSurface,
+                                    border = BorderStroke(0.7.dp, if (selected) tokens.primaryAccent else tokens.hairlineBorder)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 10.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = when (mode) {
+                                                com.example.core.config.UserProfileMode.MINOR -> "Minor"
+                                                com.example.core.config.UserProfileMode.SENIOR -> "Old"
+                                                else -> mode.label
+                                            },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (selected) tokens.onPrimaryAccent else tokens.textSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { SectionLabel("18+ CONTENT PROTECTION") }
+            item {
+                val isMinorLocked = prefs.userProfileMode.isMinorLocked
+                SettingsCard {
                     SettingToggle(
-                        "18+ Content Filter (Default ON)",
-                        "Block explicit adult websites & media sources",
-                        prefs.adultContentProtectionEnabled
+                        title = if (isMinorLocked) "18+ Content Filter (Locked ON)" else "18+ Content Filter (Optional)",
+                        subtitle = if (isMinorLocked) "Locked by Minor Mode — cannot be turned off" else "Block explicit adult websites & media sources",
+                        checked = prefs.adultContentProtectionEnabled
                     ) { viewModel.toggleAdultProtection(it) }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle(
-                        "Enforce SafeSearch & Restricted Mode",
-                        "Keep search results & supported platforms safe",
-                        prefs.adultSafeSearchEnabled
+                        title = if (isMinorLocked) "SafeSearch & Restricted Mode (Locked ON)" else "Enforce SafeSearch & Restricted Mode",
+                        subtitle = if (isMinorLocked) "Locked ON by Minor Mode" else "Keep search results & supported platforms safe",
+                        checked = prefs.adultSafeSearchEnabled
                     ) { viewModel.togglePref(PrefKeys.ADULT_SAFESEARCH, it) }
                 }
             }
@@ -463,6 +536,51 @@ fun SettingsScreen(
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
                     SettingToggle("Burn History on Session Burn", "Also erase history when tapping Burn", prefs.burnHistory) {
                         viewModel.togglePref(PrefKeys.BURN_HISTORY, it)
+                    }
+                }
+            }
+
+            item { SectionLabel("IN-APP UPDATES (GITHUB RELEASES)") }
+            item {
+                SettingsCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.SystemUpdate,
+                            contentDescription = "Software Update",
+                            tint = tokens.primaryAccent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Ayush Khoj v${com.example.BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                state.otaStatusNote ?: "Repo: ${BrowserConfig.GITHUB_OWNER}/${BrowserConfig.REPO_NAME}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.textSecondary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = { viewModel.checkForUpdates(manual = true) },
+                        enabled = !state.otaCheckInProgress,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("check_updates_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.primaryAccent,
+                            contentColor = tokens.onPrimaryAccent
+                        )
+                    ) {
+                        Text(if (state.otaCheckInProgress) "Checking GitHub Releases…" else "Check for Updates")
                     }
                 }
             }

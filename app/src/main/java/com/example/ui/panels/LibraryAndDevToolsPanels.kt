@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.config.DownloadCategory
 import com.example.ui.browser.BrowserUiState
@@ -379,7 +380,7 @@ fun DownloadsPanel(
                         val live = liveMetrics[dl.id]
                         val fileObj = remember(dl.savePath) { java.io.File(dl.savePath) }
                         val isImageThumb = (dl.category == "image" || dl.category == "gif" || dl.mimeType.startsWith("image/")) && fileObj.exists()
-                        val sourceHost = runCatching { android.net.Uri.parse(dl.url).host ?: "Direct" }.getOrDefault("Direct")
+                        val sourceHost = runCatching { dl.url.toUri().host ?: "Direct" }.getOrDefault("Direct")
                         val isSelected = selectedIds.contains(dl.id)
 
                         Surface(

@@ -304,6 +304,7 @@ fun AdultProtectionDashboardScreen(
                     color = tokens.elevatedSurface,
                     border = BorderStroke(0.5.dp, tokens.hairlineBorder)
                 ) {
+                    val isMinorLocked = prefs.userProfileMode.isMinorLocked
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier
@@ -315,16 +316,25 @@ fun AdultProtectionDashboardScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("18+ Website & Video Filter", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = tokens.textPrimary)
                                 Text(
-                                    if (prefs.adultContentProtectionEnabled) "Active (Default ON) · Blocks explicit domains & enforces SafeSearch" else "Disabled",
+                                    if (isMinorLocked) "18+ Website & Video Filter (Locked ON)" else "18+ Website & Video Filter",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    when {
+                                        isMinorLocked -> "Locked ON by Minor Mode — cannot be turned off"
+                                        prefs.adultContentProtectionEnabled -> "Active · Blocks explicit domains & enforces SafeSearch"
+                                        else -> "Optional · Currently OFF"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (prefs.adultContentProtectionEnabled) tokens.statusSafe else tokens.statusBlocked
+                                    color = if (prefs.adultContentProtectionEnabled) tokens.statusSafe else tokens.textTertiary
                                 )
                             }
                             Switch(
                                 checked = prefs.adultContentProtectionEnabled,
                                 onCheckedChange = { enable -> viewModel.toggleAdultProtection(enable) },
+                                enabled = !(isMinorLocked && prefs.adultContentProtectionEnabled),
                                 modifier = Modifier.testTag("adult_protection_master_switch")
                             )
                         }
@@ -339,12 +349,22 @@ fun AdultProtectionDashboardScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Strict SafeSearch & YouTube Restricted Mode", style = MaterialTheme.typography.bodyMedium, color = tokens.textPrimary)
-                                Text("Enforces safe filters on supported search engines and YouTube", style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary)
+                                Text(
+                                    if (isMinorLocked) "Strict SafeSearch & YouTube Restricted (Locked ON)" else "Strict SafeSearch & YouTube Restricted Mode",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    if (isMinorLocked) "Forced ON for child safety in Minor Mode" else "Enforces safe filters on supported search engines and YouTube",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isMinorLocked) tokens.statusSafe else tokens.textTertiary
+                                )
                             }
                             Switch(
                                 checked = prefs.adultSafeSearchEnabled,
-                                onCheckedChange = { viewModel.togglePref(PrefKeys.ADULT_SAFESEARCH, it) }
+                                onCheckedChange = { viewModel.togglePref(PrefKeys.ADULT_SAFESEARCH, it) },
+                                enabled = !(isMinorLocked && prefs.adultSafeSearchEnabled),
+                                modifier = Modifier.testTag("adult_safesearch_switch")
                             )
                         }
                         Text(

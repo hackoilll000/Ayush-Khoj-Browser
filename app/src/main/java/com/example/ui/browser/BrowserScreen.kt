@@ -105,7 +105,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -278,14 +281,15 @@ fun BrowserMainShell(
                     .fillMaxWidth()
                     .clipToBounds()
             ) {
-                if (state.isSplitScreen && state.secondaryTab != null) {
+                val secondaryTab = state.secondaryTab
+                if (state.isSplitScreen && secondaryTab != null) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                             TabViewportContent(state, activeTab?.id.orEmpty(), viewModel, onVoiceSearch)
                         }
                         HorizontalDivider(thickness = 2.dp, color = tokens.hairlineBorder)
                         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                            TabViewportContent(state, state.secondaryTab!!.id, viewModel, onVoiceSearch)
+                            TabViewportContent(state, secondaryTab.id, viewModel, onVoiceSearch)
                         }
                     }
                 } else {
@@ -475,7 +479,7 @@ private fun TabViewportContent(
                 onOpenAllEngines = { viewModel.setOverlay(BrowserOverlay.SEARCH_ENGINES) },
                 onOpenSpeedDial = { url -> viewModel.navigateToUrl(url) },
                 onAddShortcut = { title, url -> viewModel.addBookmark(title, url, isSpeedDial = true) },
-                onEditShortcut = { _, title, url -> viewModel.addBookmark(title, url, isSpeedDial = true) },
+                onEditShortcut = { bm, title, url -> viewModel.editBookmark(bm, title, url) },
                 onTogglePinShortcut = { bm -> viewModel.toggleBookmarkSpeedDial(bm) },
                 onDeleteShortcuts = { ids -> ids.forEach { viewModel.deleteBookmark(it) } },
                 onOpenShield = { viewModel.setOverlay(BrowserOverlay.SHIELD) },
@@ -507,30 +511,43 @@ private fun TabViewportContent(
             )
         }
         else -> {
-            val engine = remember(tab.id) { viewModel.getOrCreateWebEngine(tab.id) }
-            if (engine != null) {
+            val hostContext = LocalContext.current
+            val engine = remember(tab.id, tab.isSleeping, tab.rendererCrashed) {
+                viewModel.getOrCreateWebEngine(tab.id)
+            }
+            if (engine != null && !engine.isEngineDestroyed()) {
                 key(tab.id, engine) {
-                    DisposableEffect(engine) {
-                        engine.onResume()
+                    DisposableEffect(engine, hostContext) {
+                        engine.attachActivityContext(hostContext)
+                        if (!engine.isEngineDestroyed()) engine.onResume()
                         onDispose {
-                            engine.onPause()
+                            if (!engine.isEngineDestroyed()) engine.onPause()
                         }
                     }
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             engine.attachActivityContext(ctx)
-                            (engine.webView.parent as? ViewGroup)?.removeView(engine.webView)
-                            engine.webView.apply {
-                                visibility = android.view.View.VISIBLE
-                                requestLayout()
+                            runCatching {
+                                (engine.webView.parent as? ViewGroup)?.removeView(engine.webView)
+                                engine.webView.visibility = android.view.View.VISIBLE
+                                engine.webView.requestLayout()
                             }
+                            engine.webView
                         },
                         update = { wv ->
-                            engine.attachActivityContext(wv.context)
-                            wv.settings.textZoom = state.preferences.webTextZoomPercent.coerceIn(50, 200)
-                            if (wv.visibility != android.view.View.VISIBLE) {
-                                wv.visibility = android.view.View.VISIBLE
+                            if (engine.isEngineDestroyed()) return@AndroidView
+                            engine.attachActivityContext(hostContext)
+                            runCatching {
+                                val targetZoom = state.preferences.webTextZoomPercent.coerceIn(50, 200)
+                                if (wv.settings.textZoom != targetZoom) {
+                                    wv.settings.textZoom = targetZoom
+                                }
+                                if (wv.visibility != android.view.View.VISIBLE) {
+                                    wv.visibility = android.view.View.VISIBLE
+                                    wv.requestLayout()
+                                    wv.invalidate()
+                                }
                             }
                         }
                     )
@@ -955,11 +972,28 @@ private fun FloatingGlassDock(
     onMenu: () -> Unit
 ) {
     val tokens = LocalAetherTokens.current
+    val dockHeight = when (tokens.homeStyle) {
+        com.example.core.config.HomeUiStyle.MINIMAL_ZEN -> 52.dp
+        com.example.core.config.HomeUiStyle.CLASSIC_COMPACT -> 56.dp
+        else -> 60.dp
+    }
+    val dockShape = when (tokens.homeStyle) {
+        com.example.core.config.HomeUiStyle.NEON_CYBER -> RoundedCornerShape(14.dp)
+        else -> RoundedCornerShape(30.dp)
+    }
+    val dockBorder = when (tokens.homeStyle) {
+        com.example.core.config.HomeUiStyle.NEON_CYBER -> BorderStroke(1.2.dp, tokens.primaryAccent.copy(alpha = 0.65f))
+        com.example.core.config.HomeUiStyle.GLASS_LUXURY -> BorderStroke(
+            1.dp,
+            if (tokens.isLight) Color(0xFF0F172A).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.20f)
+        )
+        else -> BorderStroke(0.8.dp, if (tokens.isLight) tokens.hairlineBorder else Color.White.copy(alpha = 0.16f))
+    }
     val dockContent: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
+                .height(dockHeight)
                 .padding(horizontal = 4.dp)
                 .pointerInput(showCollapseButton) {
                     var dragY = 0f
@@ -1001,7 +1035,7 @@ private fun FloatingGlassDock(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .size(42.dp)
-                        .clip(CircleShape)
+                        .clip(if (tokens.homeStyle == com.example.core.config.HomeUiStyle.NEON_CYBER) RoundedCornerShape(10.dp) else CircleShape)
                         .background(Brush.linearGradient(listOf(tokens.primaryAccent, tokens.secondaryAccent)))
                         .clickable(onClick = onHomeOrSearch)
                         .testTag("nav_home"),
@@ -1106,12 +1140,12 @@ private fun FloatingGlassDock(
                         .fillMaxWidth()
                         .shadow(
                             elevation = if (tokens.isLight) 12.dp else 16.dp,
-                            shape = RoundedCornerShape(30.dp),
+                            shape = dockShape,
                             ambientColor = Color.Black.copy(alpha = if (tokens.isLight) 0.14f else 0.45f)
                         ),
-                    shape = RoundedCornerShape(30.dp),
+                    shape = dockShape,
                     color = tokens.glassSurface.copy(alpha = maxOf(tokens.glassSurface.alpha, 0.94f)),
-                    border = BorderStroke(0.8.dp, if (tokens.isLight) tokens.hairlineBorder else Color.White.copy(alpha = 0.16f))
+                    border = dockBorder
                 ) {
                     dockContent()
                 }
@@ -1147,21 +1181,33 @@ private fun OmniboxOverlay(
 ) {
     val tokens = LocalAetherTokens.current
     val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
-    BackHandler(onBack = onClose)
+    fun dismissImeAndRun(action: () -> Unit) {
+        runCatching { keyboardController?.hide() }
+        runCatching { focusManager.clearFocus(force = true) }
+        action()
+    }
+
+    BackHandler { dismissImeAndRun(onClose) }
 
     var holdDeleteQueryTarget by remember { mutableStateOf<String?>(null) }
 
     val matchingSearchQueries = remember(state.omniboxQuery, state.preferences.searchHistory) {
         val q = state.omniboxQuery.trim()
-        val all = state.preferences.searchHistory
+        val all = state.preferences.searchHistory.distinctBy { it.lowercase() }
         if (q.isEmpty() || q.startsWith("http://", true) || q.startsWith("https://", true)) {
             all.take(10)
         } else {
             all.filter { it.contains(q, ignoreCase = true) }.take(10)
         }
+    }
+
+    val uniqueSuggestions = remember(state.omniboxSuggestions) {
+        state.omniboxSuggestions.distinctBy { it.lowercase() }
     }
 
     val matchingHistory = remember(state.omniboxQuery, state.history) {
@@ -1196,7 +1242,7 @@ private fun OmniboxOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                IconButton(onClick = onClose) {
+                IconButton(onClick = { dismissImeAndRun(onClose) }) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Close", tint = tokens.textPrimary)
                 }
                 OutlinedTextField(
@@ -1205,7 +1251,7 @@ private fun OmniboxOverlay(
                     placeholder = { Text("Search ${state.activeSearchEngine.name}, URL, or !bang…", color = tokens.textTertiary) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { onSubmit(state.omniboxQuery, null) }),
+                    keyboardActions = KeyboardActions(onGo = { dismissImeAndRun { onSubmit(state.omniboxQuery, null) } }),
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (state.omniboxQuery.isNotEmpty()) {
@@ -1213,10 +1259,10 @@ private fun OmniboxOverlay(
                                     Icon(Icons.Outlined.Close, contentDescription = "Clear", tint = tokens.textSecondary)
                                 }
                             } else {
-                                IconButton(onClick = onVoiceSearch) {
+                                IconButton(onClick = { dismissImeAndRun(onVoiceSearch) }) {
                                     Icon(Icons.Outlined.Mic, contentDescription = "Voice Search", tint = tokens.primaryAccent)
                                 }
-                                IconButton(onClick = onPasteGo) {
+                                IconButton(onClick = { dismissImeAndRun(onPasteGo) }) {
                                     Icon(Icons.Outlined.ContentPasteGo, contentDescription = "Paste and Go", tint = tokens.textSecondary)
                                 }
                             }
@@ -1283,7 +1329,7 @@ private fun OmniboxOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .combinedClickable(
-                                    onClick = { onSubmit(q, null) },
+                                    onClick = { dismissImeAndRun { onSubmit(q, null) } },
                                     onLongClick = {
                                         if (state.preferences.hapticsEnabled) {
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1315,12 +1361,12 @@ private fun OmniboxOverlay(
                     }
                 }
 
-                items(state.omniboxSuggestions) { sug ->
+                items(uniqueSuggestions, key = { "sug_${it.lowercase()}" }) { sug ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .combinedClickable(
-                                onClick = { onSubmit(sug, null) },
+                                onClick = { dismissImeAndRun { onSubmit(sug, null) } },
                                 onLongClick = {
                                     if (state.preferences.hapticsEnabled) {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1344,7 +1390,7 @@ private fun OmniboxOverlay(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSubmit(bm.url, null) }
+                            .clickable { dismissImeAndRun { onSubmit(bm.url, null) } }
                             .padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1362,7 +1408,7 @@ private fun OmniboxOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .combinedClickable(
-                                onClick = { onSubmit(h.url, null) },
+                                onClick = { dismissImeAndRun { onSubmit(h.url, null) } },
                                 onLongClick = {
                                     if (state.preferences.hapticsEnabled) {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1436,7 +1482,7 @@ private fun OmniboxOverlay(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable { onSelectEngine(engine) },
+                            .clickable { dismissImeAndRun { onSelectEngine(engine) } },
                         shape = RoundedCornerShape(999.dp),
                         color = if (isActive) tokens.primaryAccent else tokens.elevatedSurface,
                         border = BorderStroke(0.5.dp, if (isActive) tokens.primaryAccent else tokens.hairlineBorder)
