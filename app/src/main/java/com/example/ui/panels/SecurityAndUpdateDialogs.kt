@@ -79,7 +79,11 @@ fun HarmfulSiteWarningDialog(
         },
         title = {
             Text(
-                text = "This website might be super harmful",
+                text = if (prompt.isDangerousDownload) {
+                    "Unverified or potentially harmful download"
+                } else {
+                    "This website might be super harmful"
+                },
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = tokens.statusBlocked,
                 textAlign = TextAlign.Center,
@@ -121,7 +125,11 @@ fun HarmfulSiteWarningDialog(
                     color = tokens.textSecondary
                 )
                 Text(
-                    text = "Do you want to proceed or close the site?",
+                    text = if (prompt.isDangerousDownload) {
+                        "Do you want to download this file anyway or cancel?"
+                    } else {
+                        "Do you want to proceed or close the site?"
+                    },
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = tokens.textPrimary
                 )
@@ -143,7 +151,7 @@ fun HarmfulSiteWarningDialog(
                         contentColor = tokens.onPrimaryAccent
                     )
                 ) {
-                    Text("Close the Site", fontWeight = FontWeight.Bold)
+                    Text(if (prompt.isDangerousDownload) "Cancel Download" else "Close the Site", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
                     onClick = onProceedAnyway,
@@ -154,7 +162,7 @@ fun HarmfulSiteWarningDialog(
                     border = BorderStroke(1.dp, tokens.statusBlocked.copy(alpha = 0.65f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.statusBlocked)
                 ) {
-                    Text("Proceed Anyway")
+                    Text(if (prompt.isDangerousDownload) "Download Anyway" else "Proceed Anyway")
                 }
             }
         }

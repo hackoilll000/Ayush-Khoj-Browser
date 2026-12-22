@@ -1,0 +1,23 @@
+name: Feature Request
+description: Suggest an enhancement, theme, layout, or compatibility improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: Describe the feature and what problem it solves.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Proposed UX / Behavior
+      placeholder: Describe how it should look and behave on handheld/tablet screens.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I checked existing issues and README Roadmap to avoid duplicates.
+          required: true

@@ -14,6 +14,9 @@ object BrowserConfig {
     const val VERSION_NAME = "2.5.0"
     const val AUTHOR_NAME = "Ayush Mondal"
     const val AUTHOR_GRADE = "Class 9th"
+    const val YOUTUBE_HANDLE = "@trbfireops"
+    const val YOUTUBE_CHANNEL_URL = "https://youtube.com/@trbfireops?si=guiDun6X6PYZ9Ri8"
+    const val YOUTUBE_SUBSCRIBE_URL = "https://www.youtube.com/@trbfireops?sub_confirmation=1"
     const val COPYRIGHT_NOTICE = "© 2026 Ayush Mondal. All Rights Reserved."
     const val NO_COPY_NOTICE = "Original work by Ayush Mondal. Do not copy, clone, or redistribute without written permission."
     const val AI_FILTER_BETA_TAG = "BETA TESTING"
@@ -47,12 +50,28 @@ enum class ThemePreset(
     CREAMY_PORCELAIN("creamy_porcelain", "Creamy Porcelain", true, 0xFFFAF8F5, 0xFFFFFFFF, 0xFF1D4ED8, 0xFF3B82F6),
     SOLAR_SAND("solar_sand", "Solar Sand", true, 0xFFFCF7EE, 0xFFFFFFFF, 0xFFC2410C, 0xFFEA580C),
     SAGE_CREAM("sage_cream", "Sage & Cream", true, 0xFFF4F6F0, 0xFFFFFFFF, 0xFF047857, 0xFF10B981),
-    OLED_PITCH_BLACK("oled_pitch_black", "OLED Pitch Black", false, 0xFF000000, 0xFF0B0D12, 0xFF60A5FA, 0xFFA5C8FF);
+    OLED_PITCH_BLACK("oled_pitch_black", "OLED Pitch Black", false, 0xFF000000, 0xFF0B0D12, 0xFF60A5FA, 0xFFA5C8FF),
+    // Dark Fused & Curated Light additions (balanced 20-palette 2×10 grid)
+    OBSIDIAN_ELECTRICAL("obsidian_electrical", "Obsidian Electrical", false, 0xFF080B12, 0xFF111827, 0xFF38BDF8, 0xFF818CF8),
+    AI_DEV_TERMINAL("ai_dev_terminal", "AI Dev Terminal", false, 0xFF090D11, 0xFF121922, 0xFF10B981, 0xFF38BDF8),
+    GRAPHITE_EMERALD("graphite_emerald", "Graphite Emerald", false, 0xFF101417, 0xFF1A2126, 0xFF34D399, 0xFF10B981),
+    CARBON_VOLT_MEDIA("carbon_volt_media", "Carbon Volt Media", false, 0xFF0B0D0F, 0xFF16191E, 0xFFA3E635, 0xFF34D399),
+    AI_STUDIO_EMERALD("ai_studio_emerald", "AI Studio Emerald", false, 0xFF07110F, 0xFF0F1F1B, 0xFF2DD4BF, 0xFF10B981),
+    PORSCHE_COBALT("porsche_cobalt", "Porsche Cobalt", false, 0xFF090C14, 0xFF141C2E, 0xFF60A5FA, 0xFF3B82F6),
+    COBALT_TERRACOTTA("cobalt_terracotta", "Cobalt Terracotta", false, 0xFF0E121A, 0xFF18202D, 0xFFE07A5F, 0xFF60A5FA),
+    SAGE_PAPER_FOREST("sage_paper_forest", "Sage Paper Forest", true, 0xFFF2F4EE, 0xFFFAFCF7, 0xFF2D6A4F, 0xFF40916C),
+    MINT_PALM("mint_palm", "Mint Palm", true, 0xFFEEF7F4, 0xFFFFFFFF, 0xFF0F766E, 0xFF14B8A6),
+    ALABASTER_COBALT("alabaster_cobalt", "Alabaster Cobalt", true, 0xFFF4F6FA, 0xFFFFFFFF, 0xFF1E40AF, 0xFF3B82F6);
 
     companion object {
         fun fromId(id: String): ThemePreset = when (id) {
             "minimalist_porcelain" -> CREAMY_PORCELAIN
             "obsidian_slate" -> OBSIDIAN_PRO
+            "ai_dev_unital" -> AI_DEV_TERMINAL
+            "graphically_emerald" -> GRAPHITE_EMERALD
+            "saggy_paper_forest" -> SAGE_PAPER_FOREST
+            "premium_porsche_cobalt" -> PORSCHE_COBALT
+            "warm_cobalt_terracotta" -> COBALT_TERRACOTTA
             else -> entries.firstOrNull { it.id == id } ?: OBSIDIAN_PRO
         }
     }
@@ -61,9 +80,11 @@ enum class ThemePreset(
 enum class HomeUiStyle(val id: String, val label: String, val subtitle: String) {
     CLEAN_DISCOVERY("clean_discovery", "Clean Discovery", "Spacious search bar & crisp 4×2 shortcuts"),
     GLASS_LUXURY("glass_luxury", "Glass Luxury", "Frosted aurora cards & specular borders"),
+    LIQUID_GLASS("liquid_glass", "Liquid Glass", "Floating frosted bars with clean contrast"),
     MINIMAL_ZEN("minimal_zen", "Minimal Zen", "Centered focus pill & slim monochrome bar"),
     NEON_CYBER("neon_cyber", "Neon Cyber", "Sharp technical borders & mono telemetry"),
-    BENTO_GRID("bento_grid", "Bento Grid", "Modular dashboard cards & live stats"),
+    BENTO_GRID("bento_grid", "Botanical Bento", "Modular dashboard cards & live stats"),
+    EDITORIAL_MINIMAL("editorial_minimal", "Editorial Minimal", "Light serif focus & serene airy hierarchy"),
     CLASSIC_COMPACT("classic_compact", "Classic Compact", "Bottom omnibox & dense one-hand dock");
 
     companion object {
@@ -115,16 +136,55 @@ enum class TabSwitcherStyle(val id: String, val label: String) {
     }
 }
 
-enum class BrowserFontPreset(val id: String, val label: String) {
-    PLUS_JAKARTA_SANS("plus_jakarta_sans", "Plus Jakarta Sans"),
-    INTER("inter", "Inter"),
-    SPACE_GROTESK("space_grotesk", "Space Grotesk"),
-    PLAYFAIR_SERIF("playfair", "Playfair Serif"),
-    JETBRAINS_MONO("jetbrains_mono", "JetBrains Mono"),
-    ACCESSIBILITY_WIDE("accessibility_wide", "Accessibility Wide");
+enum class BrowserFontPreset(val id: String, val label: String, val category: String = "Sans") {
+    PLUS_JAKARTA_SANS("plus_jakarta_sans", "Plus Jakarta", "Modern"),
+    INTER("inter", "Inter", "Clean"),
+    OUTFIT("outfit", "Outfit", "Light"),
+    DM_SANS("dm_sans", "DM Sans", "Light"),
+    MANROPE("manrope", "Manrope", "Light"),
+    SORA("sora", "Sora", "Display"),
+    LEXEND("lexend", "Lexend", "Readable"),
+    SPACE_GROTESK("space_grotesk", "Space Grotesk", "Tech"),
+    LORA("lora", "Lora", "Editorial"),
+    PLAYFAIR_SERIF("playfair", "Playfair Serif", "Serif"),
+    JETBRAINS_MONO("jetbrains_mono", "JetBrains Mono", "Mono"),
+    FIRA_CODE("fira_code", "Fira Code", "Mono"),
+    ACCESSIBILITY_WIDE("accessibility_wide", "Wide Clear", "Access");
 
     companion object {
         fun fromId(id: String): BrowserFontPreset = entries.firstOrNull { it.id == id } ?: PLUS_JAKARTA_SANS
+    }
+}
+
+enum class FontWeightMode(val id: String, val label: String) {
+    LIGHT("light", "Light"),
+    REGULAR("regular", "Regular"),
+    MEDIUM("medium", "Medium");
+
+    companion object {
+        fun fromId(id: String): FontWeightMode = entries.firstOrNull { it.id == id } ?: REGULAR
+    }
+}
+
+enum class ButtonShapePreset(val id: String, val label: String, val radiusDp: Float) {
+    PILL("pill", "Pill", 999f),
+    SQUIRCLE("squircle", "Squircle", 16f),
+    SOFT("soft", "Soft", 12f),
+    SHARP("sharp", "Sharp", 6f);
+
+    companion object {
+        fun fromId(id: String): ButtonShapePreset = entries.firstOrNull { it.id == id } ?: SQUIRCLE
+    }
+}
+
+enum class ButtonStylePreset(val id: String, val label: String) {
+    FILLED("filled", "Filled"),
+    TONAL("tonal", "Tonal"),
+    OUTLINED("outlined", "Outlined"),
+    LIQUID_GLASS("liquid_glass", "Liquid Glass");
+
+    companion object {
+        fun fromId(id: String): ButtonStylePreset = entries.firstOrNull { it.id == id } ?: FILLED
     }
 }
 
@@ -256,11 +316,16 @@ enum class BackgroundStyle(val id: String, val label: String) {
 }
 
 enum class DesignStylePreset(val id: String, val label: String, val subtitle: String = "") {
-    GLASSMORPHISM("glassmorphism", "Glassmorphism", "Frosted blur transparency"),
-    MINIMAL_ZEN("minimal_zen", "Minimalist Zen", "Borderless clean layout"),
-    MATERIAL_SOFT("material_soft", "Material Soft", "Dynamic soft UI"),
-    NEOBRUTALISM("neobrutalism", "Neobrutalism", "Thick borders & hard shadows"),
-    CYBERPUNK_TERMINAL("cyberpunk_terminal", "Cyberpunk Terminal", "Neon dark accents");
+    GLASSMORPHISM("glassmorphism", "Glassmorphism", "Soft translucent layers"),
+    GLASSMORPHISM_2("glassmorphism_2", "Glass Morph 2.0", "Dual specular rims & crisp depth"),
+    LIQUID_GLASS("liquid_glass", "Liquid Glass", "Floating optical bars, zero blur drag"),
+    BOTANICAL_BENTO("botanical_bento", "Botanical Bento", "Calm organic modular cards"),
+    METALLIC_EXPRESSIVE("metallic_expressive", "Metallic M3", "Anodized tonal sheen & spring depth"),
+    EDITORIAL_MINIMAL("editorial_minimal", "Editorial Minimal", "Hairline rules & airy typography"),
+    MINIMAL_ZEN("minimal_zen", "Minimalist Zen", "Borderless clean focus"),
+    MATERIAL_SOFT("material_soft", "Material Soft", "Warm elevated tonal UI"),
+    NEOBRUTALISM("neobrutalism", "Neobrutalism", "Crisp frames & offset shadows"),
+    CYBERPUNK_TERMINAL("cyberpunk_terminal", "Cyber Terminal", "Technical dark accent lining");
 
     companion object {
         fun fromId(id: String): DesignStylePreset = entries.firstOrNull { it.id == id } ?: GLASSMORPHISM

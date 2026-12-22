@@ -3,8 +3,11 @@ package com.example.core.preferences
 import com.example.core.config.AnimationSpeedPreset
 import com.example.core.config.BackgroundStyle
 import com.example.core.config.BrowserFontPreset
+import com.example.core.config.ButtonShapePreset
+import com.example.core.config.ButtonStylePreset
 import com.example.core.config.ColorSurfaceMode
 import com.example.core.config.DesignStylePreset
+import com.example.core.config.FontWeightMode
 import com.example.core.config.ThemePreset
 import com.example.core.config.UiDensityMode
 import org.json.JSONObject
@@ -33,7 +36,17 @@ data class ThemeConfigJson(
     val wallpaperDim: Float = 0.42f,
     val floatingBottomDock: Boolean = true,
     val toolbarAtTop: Boolean = false,
-    val verticalTabDrawerEnabled: Boolean = false
+    val verticalTabDrawerEnabled: Boolean = false,
+    val fontWeightModeId: String = FontWeightMode.REGULAR.id,
+    val letterSpacingSp: Float = 0.0f,
+    val buttonShapePresetId: String = ButtonShapePreset.SQUIRCLE.id,
+    val buttonStylePresetId: String = ButtonStylePreset.FILLED.id,
+    val buttonHeightDp: Int = 48,
+    val thumbZoneAnchor: Boolean = true,
+    val liquidGlassTopBar: Boolean = true,
+    val floatingMediaPill: Boolean = true,
+    val aiAccentLining: Boolean = true,
+    val restrictedBlurOnly: Boolean = true
 ) {
     fun encode(): String = JSONObject().apply {
         put("schemaVersion", schemaVersion)
@@ -46,6 +59,8 @@ data class ThemeConfigJson(
         put("glassOpacity", glassOpacity.toDouble())
         put("blurIntensity", blurIntensity.toDouble())
         put("fontPreset", fontPresetId)
+        put("fontWeightMode", fontWeightModeId)
+        put("letterSpacingSp", letterSpacingSp.toDouble())
         put("uiScale", uiScale.toDouble())
         put("uiDensity", uiDensityId)
         put("animationSpeed", animationSpeedId)
@@ -56,6 +71,14 @@ data class ThemeConfigJson(
         put("floatingBottomDock", floatingBottomDock)
         put("toolbarAtTop", toolbarAtTop)
         put("verticalTabDrawer", verticalTabDrawerEnabled)
+        put("buttonShapePreset", buttonShapePresetId)
+        put("buttonStylePreset", buttonStylePresetId)
+        put("buttonHeightDp", buttonHeightDp)
+        put("thumbZoneAnchor", thumbZoneAnchor)
+        put("liquidGlassTopBar", liquidGlassTopBar)
+        put("floatingMediaPill", floatingMediaPill)
+        put("aiAccentLining", aiAccentLining)
+        put("restrictedBlurOnly", restrictedBlurOnly)
     }.toString(2)
 
     companion object {
@@ -78,7 +101,17 @@ data class ThemeConfigJson(
             wallpaperDim = p.wallpaperDim,
             floatingBottomDock = p.floatingBottomDock,
             toolbarAtTop = p.toolbarAtTop,
-            verticalTabDrawerEnabled = p.verticalTabDrawerEnabled
+            verticalTabDrawerEnabled = p.verticalTabDrawerEnabled,
+            fontWeightModeId = p.fontWeightMode.id,
+            letterSpacingSp = p.letterSpacingSp,
+            buttonShapePresetId = p.buttonShapePreset.id,
+            buttonStylePresetId = p.buttonStylePreset.id,
+            buttonHeightDp = p.buttonHeightDp,
+            thumbZoneAnchor = p.thumbZoneAnchor,
+            liquidGlassTopBar = p.liquidGlassTopBar,
+            floatingMediaPill = p.floatingMediaPill,
+            aiAccentLining = p.aiAccentLining,
+            restrictedBlurOnly = p.restrictedBlurOnly
         )
 
         fun decode(raw: String): Result<ThemeConfigJson> = runCatching {
@@ -103,7 +136,17 @@ data class ThemeConfigJson(
                 wallpaperDim = obj.optDouble("wallpaperDim", 0.42).toFloat().coerceIn(0f, 0.85f),
                 floatingBottomDock = obj.optBoolean("floatingBottomDock", true),
                 toolbarAtTop = obj.optBoolean("toolbarAtTop", false),
-                verticalTabDrawerEnabled = obj.optBoolean("verticalTabDrawer", false)
+                verticalTabDrawerEnabled = obj.optBoolean("verticalTabDrawer", false),
+                fontWeightModeId = FontWeightMode.fromId(obj.optString("fontWeightMode")).id,
+                letterSpacingSp = obj.optDouble("letterSpacingSp", 0.0).toFloat().coerceIn(-0.4f, 1.2f),
+                buttonShapePresetId = ButtonShapePreset.fromId(obj.optString("buttonShapePreset")).id,
+                buttonStylePresetId = ButtonStylePreset.fromId(obj.optString("buttonStylePreset")).id,
+                buttonHeightDp = obj.optInt("buttonHeightDp", 48).coerceIn(48, 60),
+                thumbZoneAnchor = obj.optBoolean("thumbZoneAnchor", true),
+                liquidGlassTopBar = obj.optBoolean("liquidGlassTopBar", true),
+                floatingMediaPill = obj.optBoolean("floatingMediaPill", true),
+                aiAccentLining = obj.optBoolean("aiAccentLining", true),
+                restrictedBlurOnly = obj.optBoolean("restrictedBlurOnly", true)
             )
         }
     }

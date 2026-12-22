@@ -3,9 +3,12 @@ package com.example.core.preferences
 import com.example.core.config.AnimationSpeedPreset
 import com.example.core.config.BackgroundStyle
 import com.example.core.config.BrowserFontPreset
+import com.example.core.config.ButtonShapePreset
+import com.example.core.config.ButtonStylePreset
 import com.example.core.config.ColorSurfaceMode
 import com.example.core.config.DesignStylePreset
 import com.example.core.config.DohProvider
+import com.example.core.config.FontWeightMode
 import com.example.core.config.HomeUiStyle
 import com.example.core.config.NetworkProfileMode
 import com.example.core.config.PerformanceProfileMode
@@ -39,6 +42,8 @@ data class BrowserPreferences(
     val glassOpacity: Float = 0.90f,
     val blurIntensity: Float = 22f,
     val fontPreset: BrowserFontPreset = BrowserFontPreset.PLUS_JAKARTA_SANS,
+    val fontWeightMode: FontWeightMode = FontWeightMode.REGULAR,
+    val letterSpacingSp: Float = 0.0f,
     val customFontPath: String? = null,
     val uiScale: Float = 1.0f,
     val uiDensityMode: UiDensityMode = UiDensityMode.COMFORTABLE,
@@ -52,6 +57,15 @@ data class BrowserPreferences(
     val spotlightGlowEnabled: Boolean = true,
     val monochromeEngineBadges: Boolean = false,
     val speedDialColumns: Int = 4,
+    // ---- Buttons, Thumb Zone, Liquid Glass & AI Lining ----
+    val buttonShapePreset: ButtonShapePreset = ButtonShapePreset.SQUIRCLE,
+    val buttonStylePreset: ButtonStylePreset = ButtonStylePreset.FILLED,
+    val buttonHeightDp: Int = 48,
+    val thumbZoneAnchor: Boolean = true,
+    val liquidGlassTopBar: Boolean = true,
+    val floatingMediaPill: Boolean = true,
+    val aiAccentLining: Boolean = true,
+    val restrictedBlurOnly: Boolean = true,
 
     // ---- Layout & Toolbars ----
     val toolbarLayoutMode: ToolbarLayoutMode = ToolbarLayoutMode.FLOATING_PILL,

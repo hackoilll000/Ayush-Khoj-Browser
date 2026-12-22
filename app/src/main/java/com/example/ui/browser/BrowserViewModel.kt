@@ -910,6 +910,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 showTemporaryLockBanner("Popup blocked: ${decision.destinationDomain}")
             }
             is NavigationDecision.BlockMalicious -> {
+                val isDl = decision.isDangerousDownload || ThreatShieldEngine.isLikelyDownloadUrl(decision.destinationUrl)
                 _localState.update {
                     it.copy(
                         pendingHarmfulSitePrompt = HarmfulSitePromptState(
@@ -917,7 +918,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                             url = decision.destinationUrl,
                             domain = decision.destinationDomain,
                             reason = decision.reason,
-                            isDangerousDownload = false
+                            isDangerousDownload = isDl,
+                            mimeType = if (isDl) ThreatShieldEngine.inferMimeTypeForUrl(decision.destinationUrl) else ""
                         )
                     )
                 }
@@ -1130,6 +1132,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         performanceMonitor.refreshSystemMetrics(engines.size)
         networkEngine.refreshEnvironmentStats()
         refreshStorageStats()
+        val activeId = _localState.value.activeTab?.id
+        if (activeId != null) {
+            engines[activeId]?.probeGraphicsCapabilities()
+        }
     }
 
     fun recoverCrashedActiveTab() {
@@ -1622,6 +1628,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     return
                 }
                 is NavigationDecision.BlockMalicious -> {
+                    val isDl = lockDecision.isDangerousDownload || ThreatShieldEngine.isLikelyDownloadUrl(lockDecision.destinationUrl)
                     _localState.update {
                         it.copy(
                             activeOverlay = BrowserOverlay.NONE,
@@ -1630,7 +1637,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                                 url = lockDecision.destinationUrl,
                                 domain = lockDecision.destinationDomain,
                                 reason = lockDecision.reason,
-                                isDangerousDownload = false
+                                isDangerousDownload = isDl,
+                                mimeType = if (isDl) ThreatShieldEngine.inferMimeTypeForUrl(lockDecision.destinationUrl) else ""
                             )
                         )
                     }
@@ -2464,6 +2472,44 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun clearCustomFont() = viewModelScope.launch { prefsManager.setStringValue("custom_font_path", "") }
     fun setWallpaperBlur(blur: Float) = viewModelScope.launch { prefsManager.setFloatValue("wallpaper_blur", blur.coerceIn(0f, 36f)) }
     fun setWallpaperDim(dim: Float) = viewModelScope.launch { prefsManager.setFloatValue("wallpaper_dim", dim.coerceIn(0f, 0.85f)) }
+    fun selectFontWeightMode(mode: com.example.core.config.FontWeightMode) = viewModelScope.launch {
+        prefsManager.setStringValue(PrefKeys.FONT_WEIGHT_MODE, mode.id)
+        playSound(BrowserSound.TAP)
+    }
+    fun setLetterSpacingSp(offset: Float) = viewModelScope.launch {
+        prefsManager.setFloatValue(PrefKeys.LETTER_SPACING_SP, offset.coerceIn(-0.4f, 1.2f))
+    }
+    fun selectButtonShapePreset(shape: com.example.core.config.ButtonShapePreset) = viewModelScope.launch {
+        prefsManager.setStringValue(PrefKeys.BUTTON_SHAPE_PRESET, shape.id)
+        playSound(BrowserSound.TAP)
+    }
+    fun selectButtonStylePreset(style: com.example.core.config.ButtonStylePreset) = viewModelScope.launch {
+        prefsManager.setStringValue(PrefKeys.BUTTON_STYLE_PRESET, style.id)
+        playSound(BrowserSound.TAP)
+    }
+    fun setButtonHeightDp(heightDp: Int) = viewModelScope.launch {
+        prefsManager.setIntValue(PrefKeys.BUTTON_HEIGHT_DP, heightDp.coerceIn(48, 60))
+    }
+    fun setThumbZoneAnchor(enabled: Boolean) = viewModelScope.launch {
+        prefsManager.setBooleanFlag(PrefKeys.THUMB_ZONE_ANCHOR, enabled)
+        playSound(if (enabled) BrowserSound.TOGGLE_ON else BrowserSound.TOGGLE_OFF)
+    }
+    fun setLiquidGlassTopBar(enabled: Boolean) = viewModelScope.launch {
+        prefsManager.setBooleanFlag(PrefKeys.LIQUID_GLASS_TOP_BAR, enabled)
+        playSound(if (enabled) BrowserSound.TOGGLE_ON else BrowserSound.TOGGLE_OFF)
+    }
+    fun setFloatingMediaPill(enabled: Boolean) = viewModelScope.launch {
+        prefsManager.setBooleanFlag(PrefKeys.FLOATING_MEDIA_PILL, enabled)
+        playSound(if (enabled) BrowserSound.TOGGLE_ON else BrowserSound.TOGGLE_OFF)
+    }
+    fun setAiAccentLining(enabled: Boolean) = viewModelScope.launch {
+        prefsManager.setBooleanFlag(PrefKeys.AI_ACCENT_LINING, enabled)
+        playSound(if (enabled) BrowserSound.TOGGLE_ON else BrowserSound.TOGGLE_OFF)
+    }
+    fun setRestrictedBlurOnly(enabled: Boolean) = viewModelScope.launch {
+        prefsManager.setBooleanFlag(PrefKeys.RESTRICTED_BLUR_ONLY, enabled)
+        playSound(if (enabled) BrowserSound.TOGGLE_ON else BrowserSound.TOGGLE_OFF)
+    }
     fun exportThemeConfigJson(): String = ThemeConfigJson.fromPreferences(latestPrefs).encode()
     fun importThemeConfigJson(json: String): Boolean {
         var success = false
@@ -2474,9 +2520,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 success = true
                 viewModelScope.launch {
                     prefsManager.setThemePreset(ThemePreset.fromId(config.themePresetId))
+                    prefsManager.setStringValue(PrefKeys.DESIGN_STYLE_PRESET, config.designStyleId)
+                    prefsManager.setStringValue(PrefKeys.FONT_PRESET, config.fontPresetId)
+                    prefsManager.setStringValue(PrefKeys.FONT_WEIGHT_MODE, config.fontWeightModeId)
+                    prefsManager.setFloatValue(PrefKeys.LETTER_SPACING_SP, config.letterSpacingSp)
                     prefsManager.setFloatValue("corner_radius_dp", config.cornerRadiusDp)
                     prefsManager.setFloatValue("glass_opacity", config.glassOpacity)
                     prefsManager.setFloatValue("blur_intensity", config.blurIntensity)
+                    prefsManager.setStringValue(PrefKeys.BUTTON_SHAPE_PRESET, config.buttonShapePresetId)
+                    prefsManager.setStringValue(PrefKeys.BUTTON_STYLE_PRESET, config.buttonStylePresetId)
+                    prefsManager.setIntValue(PrefKeys.BUTTON_HEIGHT_DP, config.buttonHeightDp)
+                    prefsManager.setBooleanFlag(PrefKeys.THUMB_ZONE_ANCHOR, config.thumbZoneAnchor)
+                    prefsManager.setBooleanFlag(PrefKeys.LIQUID_GLASS_TOP_BAR, config.liquidGlassTopBar)
+                    prefsManager.setBooleanFlag(PrefKeys.FLOATING_MEDIA_PILL, config.floatingMediaPill)
+                    prefsManager.setBooleanFlag(PrefKeys.AI_ACCENT_LINING, config.aiAccentLining)
+                    prefsManager.setBooleanFlag(PrefKeys.RESTRICTED_BLUR_ONLY, config.restrictedBlurOnly)
                     toast("Theme configuration applied successfully")
                 }
             }
@@ -2649,15 +2707,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun proceedHarmfulSiteAnyway() {
         val prompt = _localState.value.pendingHarmfulSitePrompt ?: return
+        ThreatShieldEngine.allowTemporarily(prompt.url, prompt.domain)
         ThreatShieldEngine.allowOnce(prompt.url, prompt.domain)
         _localState.update { it.copy(pendingHarmfulSitePrompt = null) }
-        if (prompt.isDangerousDownload) {
+        val isDownload = prompt.isDangerousDownload ||
+            ThreatShieldEngine.isLikelyDownloadUrl(prompt.url, prompt.mimeType)
+        if (isDownload) {
+            val resolvedMime = ThreatShieldEngine.inferMimeTypeForUrl(prompt.url, prompt.mimeType)
             downloadEngine.enqueueAndStart(
                 url = prompt.url,
-                mimeType = prompt.mimeType.ifBlank { "application/octet-stream" },
+                mimeType = resolvedMime,
                 sourcePageUrl = _localState.value.activeTab?.url.orEmpty()
             )
-            toast("Downloading after explicit user confirmation…")
+            toast("Starting download from ${prompt.domain.ifBlank { "source" }}…")
         } else {
             if (prompt.tabId == _localState.value.activeTabId) {
                 navigateToUrl(prompt.url)

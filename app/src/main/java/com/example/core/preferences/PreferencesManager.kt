@@ -155,6 +155,16 @@ object PrefKeys {
     const val VERTICAL_TAB_DRAWER = "vertical_tab_drawer"
     const val USER_PROFILE_MODE = "user_profile_mode"
     const val CUSTOM_FONT_PATH = "custom_font_path"
+    const val FONT_WEIGHT_MODE = "font_weight_mode"
+    const val LETTER_SPACING_SP = "letter_spacing_sp"
+    const val BUTTON_SHAPE_PRESET = "button_shape_preset"
+    const val BUTTON_STYLE_PRESET = "button_style_preset"
+    const val BUTTON_HEIGHT_DP = "button_height_dp"
+    const val THUMB_ZONE_ANCHOR = "thumb_zone_anchor"
+    const val LIQUID_GLASS_TOP_BAR = "liquid_glass_top_bar"
+    const val FLOATING_MEDIA_PILL = "floating_media_pill"
+    const val AI_ACCENT_LINING = "ai_accent_lining"
+    const val RESTRICTED_BLUR_ONLY = "restricted_blur_only"
 
     const val PERFORMANCE_PROFILE = "performance_profile_mode"
     const val NETWORK_PROFILE = "network_profile_mode"
@@ -307,6 +317,16 @@ class PreferencesManager(private val context: Context) {
         val VERTICAL_TAB_DRAWER = booleanPreferencesKey(PrefKeys.VERTICAL_TAB_DRAWER)
         val USER_PROFILE_MODE = stringPreferencesKey(PrefKeys.USER_PROFILE_MODE)
         val CUSTOM_FONT_PATH = stringPreferencesKey(PrefKeys.CUSTOM_FONT_PATH)
+        val FONT_WEIGHT_MODE = stringPreferencesKey(PrefKeys.FONT_WEIGHT_MODE)
+        val LETTER_SPACING_SP = floatPreferencesKey(PrefKeys.LETTER_SPACING_SP)
+        val BUTTON_SHAPE_PRESET = stringPreferencesKey(PrefKeys.BUTTON_SHAPE_PRESET)
+        val BUTTON_STYLE_PRESET = stringPreferencesKey(PrefKeys.BUTTON_STYLE_PRESET)
+        val BUTTON_HEIGHT_DP = intPreferencesKey(PrefKeys.BUTTON_HEIGHT_DP)
+        val THUMB_ZONE_ANCHOR = booleanPreferencesKey(PrefKeys.THUMB_ZONE_ANCHOR)
+        val LIQUID_GLASS_TOP_BAR = booleanPreferencesKey(PrefKeys.LIQUID_GLASS_TOP_BAR)
+        val FLOATING_MEDIA_PILL = booleanPreferencesKey(PrefKeys.FLOATING_MEDIA_PILL)
+        val AI_ACCENT_LINING = booleanPreferencesKey(PrefKeys.AI_ACCENT_LINING)
+        val RESTRICTED_BLUR_ONLY = booleanPreferencesKey(PrefKeys.RESTRICTED_BLUR_ONLY)
 
         // Performance, Network & Gaming
         val PERFORMANCE_PROFILE = stringPreferencesKey(PrefKeys.PERFORMANCE_PROFILE)
@@ -368,6 +388,8 @@ class PreferencesManager(private val context: Context) {
                 glassOpacity = prefs[Keys.GLASS_OPACITY] ?: 0.90f,
                 blurIntensity = prefs[Keys.BLUR_INTENSITY] ?: 22f,
                 fontPreset = prefs[Keys.FONT_PRESET]?.let(BrowserFontPreset::fromId) ?: BrowserFontPreset.PLUS_JAKARTA_SANS,
+                fontWeightMode = prefs[Keys.FONT_WEIGHT_MODE]?.let(com.example.core.config.FontWeightMode::fromId) ?: com.example.core.config.FontWeightMode.REGULAR,
+                letterSpacingSp = (prefs[Keys.LETTER_SPACING_SP] ?: 0.0f).coerceIn(-0.4f, 1.2f),
                 customFontPath = prefs[Keys.CUSTOM_FONT_PATH],
                 uiScale = (prefs[Keys.UI_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f),
                 uiDensityMode = prefs[Keys.UI_DENSITY_MODE]?.let(UiDensityMode::fromId) ?: UiDensityMode.COMFORTABLE,
@@ -381,6 +403,14 @@ class PreferencesManager(private val context: Context) {
                 spotlightGlowEnabled = prefs[Keys.SPOTLIGHT_GLOW] ?: true,
                 monochromeEngineBadges = prefs[Keys.MONO_BADGES] ?: false,
                 speedDialColumns = (prefs[Keys.SPEED_DIAL_COLS] ?: 4).coerceIn(3, 5),
+                buttonShapePreset = prefs[Keys.BUTTON_SHAPE_PRESET]?.let(com.example.core.config.ButtonShapePreset::fromId) ?: com.example.core.config.ButtonShapePreset.SQUIRCLE,
+                buttonStylePreset = prefs[Keys.BUTTON_STYLE_PRESET]?.let(com.example.core.config.ButtonStylePreset::fromId) ?: com.example.core.config.ButtonStylePreset.FILLED,
+                buttonHeightDp = (prefs[Keys.BUTTON_HEIGHT_DP] ?: 48).coerceIn(48, 60),
+                thumbZoneAnchor = prefs[Keys.THUMB_ZONE_ANCHOR] ?: true,
+                liquidGlassTopBar = prefs[Keys.LIQUID_GLASS_TOP_BAR] ?: true,
+                floatingMediaPill = prefs[Keys.FLOATING_MEDIA_PILL] ?: true,
+                aiAccentLining = prefs[Keys.AI_ACCENT_LINING] ?: true,
+                restrictedBlurOnly = prefs[Keys.RESTRICTED_BLUR_ONLY] ?: true,
                 aiContentFilterBetaEnabled = prefs[Keys.AI_FILTER_BETA] ?: false,
                 totalAiBlocksRemoved = prefs[Keys.TOTAL_AI_BLOCKS] ?: 0L,
                 fastDnsPrefetchEnabled = prefs[Keys.FAST_DNS_PREFETCH] ?: true,
@@ -532,6 +562,8 @@ class PreferencesManager(private val context: Context) {
         it[Keys.GLASS_OPACITY] = 0.90f
         it[Keys.BLUR_INTENSITY] = 22f
         it[Keys.FONT_PRESET] = BrowserFontPreset.PLUS_JAKARTA_SANS.id
+        it[Keys.FONT_WEIGHT_MODE] = com.example.core.config.FontWeightMode.REGULAR.id
+        it[Keys.LETTER_SPACING_SP] = 0.0f
         it[Keys.CUSTOM_FONT_PATH] = ""
         it[Keys.UI_SCALE] = 1.0f
         it[Keys.UI_DENSITY_MODE] = UiDensityMode.COMFORTABLE.id
@@ -544,6 +576,14 @@ class PreferencesManager(private val context: Context) {
         it[Keys.SPOTLIGHT_GLOW] = true
         it[Keys.MONO_BADGES] = false
         it[Keys.SPEED_DIAL_COLS] = 4
+        it[Keys.BUTTON_SHAPE_PRESET] = com.example.core.config.ButtonShapePreset.SQUIRCLE.id
+        it[Keys.BUTTON_STYLE_PRESET] = com.example.core.config.ButtonStylePreset.FILLED.id
+        it[Keys.BUTTON_HEIGHT_DP] = 48
+        it[Keys.THUMB_ZONE_ANCHOR] = true
+        it[Keys.LIQUID_GLASS_TOP_BAR] = true
+        it[Keys.FLOATING_MEDIA_PILL] = true
+        it[Keys.AI_ACCENT_LINING] = true
+        it[Keys.RESTRICTED_BLUR_ONLY] = true
         it[Keys.BACKGROUND_STYLE] = BackgroundStyle.SOLID.id
         it[Keys.WALLPAPER_URI] = ""
         it[Keys.WALLPAPER_BLUR] = 16f

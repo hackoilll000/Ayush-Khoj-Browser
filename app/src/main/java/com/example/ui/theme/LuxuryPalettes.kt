@@ -2,6 +2,8 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.example.core.config.ButtonShapePreset
+import com.example.core.config.ButtonStylePreset
 import com.example.core.config.DesignStylePreset
 import com.example.core.config.HomeUiStyle
 import com.example.core.config.ThemePreset
@@ -15,13 +17,17 @@ data class AccentSwatch(val name: String, val hex: String, val color: Color)
 object LuxuryPalettes {
     val accentSwatches: List<AccentSwatch> = listOf(
         AccentSwatch("Ice Blue", "#A5C8FF", Color(0xFFA5C8FF)),
-        AccentSwatch("Electric Cyan", "#7DD3FC", Color(0xFF7DD3FC)),
-        AccentSwatch("Cobalt", "#3B82F6", Color(0xFF3B82F6)),
-        AccentSwatch("Aurora Indigo", "#6366F1", Color(0xFF6366F1)),
-        AccentSwatch("Emerald", "#10B981", Color(0xFF10B981)),
-        AccentSwatch("Neon Amber", "#F59E0B", Color(0xFFF59E0B)),
+        AccentSwatch("Electric Cyan", "#38BDF8", Color(0xFF38BDF8)),
+        AccentSwatch("Porsche Cobalt", "#3B82F6", Color(0xFF3B82F6)),
+        AccentSwatch("Aurora Indigo", "#818CF8", Color(0xFF818CF8)),
+        AccentSwatch("Emerald AI", "#10B981", Color(0xFF10B981)),
+        AccentSwatch("Mint Palm", "#14B8A6", Color(0xFF14B8A6)),
+        AccentSwatch("Forest Sage", "#2D6A4F", Color(0xFF2D6A4F)),
+        AccentSwatch("Soft Volt", "#A3E635", Color(0xFFA3E635)),
+        AccentSwatch("Terracotta", "#E07A5F", Color(0xFFE07A5F)),
+        AccentSwatch("Warm Amber", "#EAB308", Color(0xFFEAB308)),
         AccentSwatch("Frost Teal", "#2DD4BF", Color(0xFF2DD4BF)),
-        AccentSwatch("Rose Pulse", "#FB7185", Color(0xFFFB7185))
+        AccentSwatch("Rose Pulse", "#E11D48", Color(0xFFE11D48))
     )
 
     fun parseHex(hex: String, fallback: Color = Color(0xFFA5C8FF)): Color =
@@ -84,6 +90,8 @@ data class AetherTokens(
     val elevatedSurface: Color,
     val glassSurface: Color,
     val hairlineBorder: Color,
+    val specularHighlight: Color,
+    val aiLiningColor: Color,
     val borderWidthDp: Float,
     val hardShadowOffsetDp: Float,
     val primaryAccent: Color,
@@ -101,5 +109,18 @@ data class AetherTokens(
     val dynamicGradientEnabled: Boolean,
     val animationScale: Float,
     val reducedMotion: Boolean,
-    val showWallpaperBackdrop: Boolean
-)
+    val showWallpaperBackdrop: Boolean,
+    val buttonShapePreset: ButtonShapePreset = ButtonShapePreset.SQUIRCLE,
+    val buttonStylePreset: ButtonStylePreset = ButtonStylePreset.FILLED,
+    val buttonHeightDp: Int = 48,
+    val thumbZoneAnchor: Boolean = true,
+    val liquidGlassTopBar: Boolean = true,
+    val floatingMediaPill: Boolean = true,
+    val aiAccentLining: Boolean = true,
+    val restrictedBlurOnly: Boolean = true
+) {
+    fun animDurationMs(baseMs: Int): Int {
+        if (reducedMotion || animationScale <= 0f) return 0
+        return (baseMs * animationScale).toInt().coerceIn(40, 600)
+    }
+}

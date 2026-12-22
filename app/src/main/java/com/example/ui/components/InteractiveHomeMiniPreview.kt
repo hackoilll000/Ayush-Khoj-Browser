@@ -99,20 +99,21 @@ fun InteractiveHomeMiniPreview(
         label = "preview_accent_end"
     )
 
-    val isLight = themePreset.isLight && accentOverride == null && tokens.isLight
     val effectiveLight = if (accentOverride != null) tokens.isLight else themePreset.isLight
-    val textMain = if (effectiveLight) Color(0xFF111827) else Color(0xFFF8FAFC)
-    val textSub = if (effectiveLight) Color(0xFF475569) else Color(0xFF94A3B8)
+    val textMain = if (effectiveLight) Color(0xFF14181F) else Color(0xFFF3F6FA)
+    val textSub = if (effectiveLight) Color(0xFF435061) else Color(0xFF9FB0C4)
     val onAccent = LuxuryPalettes.accessibleOnColor(primary)
-    val outerCorner = if (homeStyle == HomeUiStyle.NEON_CYBER) 12.dp else 22.dp
-    val innerCorner = when (homeStyle) {
-        HomeUiStyle.NEON_CYBER -> 8.dp
-        HomeUiStyle.MINIMAL_ZEN -> 999.dp
-        else -> 16.dp
+    val outerCorner = when (homeStyle) {
+        HomeUiStyle.NEON_CYBER -> 12.dp
+        HomeUiStyle.EDITORIAL_MINIMAL -> 14.dp
+        HomeUiStyle.LIQUID_GLASS -> 24.dp
+        else -> 22.dp
     }
     val innerBorderColor = when (homeStyle) {
-        HomeUiStyle.NEON_CYBER -> primary.copy(alpha = 0.65f)
+        HomeUiStyle.NEON_CYBER -> primary.copy(alpha = 0.60f)
+        HomeUiStyle.LIQUID_GLASS -> if (effectiveLight) Color(0xFF0F172A).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.22f)
         HomeUiStyle.GLASS_LUXURY -> if (effectiveLight) Color(0xFF0F172A).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.18f)
+        HomeUiStyle.EDITORIAL_MINIMAL -> if (effectiveLight) Color(0xFF1E293B).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.14f)
         else -> if (effectiveLight) Color(0xFF0F172A).copy(alpha = 0.10f) else Color.White.copy(alpha = 0.11f)
     }
 
@@ -138,10 +139,10 @@ fun InteractiveHomeMiniPreview(
             modifier = Modifier
                 .fillMaxWidth()
                 .drawBehind {
-                    if (homeStyle == HomeUiStyle.GLASS_LUXURY || themePreset == ThemePreset.MIDNIGHT_AURORA) {
+                    if (homeStyle == HomeUiStyle.GLASS_LUXURY || homeStyle == HomeUiStyle.LIQUID_GLASS || themePreset == ThemePreset.MIDNIGHT_AURORA) {
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(primary.copy(alpha = 0.26f), Color.Transparent),
+                                colors = listOf(primary.copy(alpha = if (homeStyle == HomeUiStyle.LIQUID_GLASS) 0.20f else 0.26f), Color.Transparent),
                                 center = Offset(size.width * 0.22f, size.height * 0.24f),
                                 radius = size.maxDimension * 0.55f
                             ),
@@ -150,16 +151,18 @@ fun InteractiveHomeMiniPreview(
                         )
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(secondary.copy(alpha = 0.20f), Color.Transparent),
+                                colors = listOf(secondary.copy(alpha = 0.18f), Color.Transparent),
                                 center = Offset(size.width * 0.82f, size.height * 0.78f),
                                 radius = size.maxDimension * 0.50f
                             ),
                             radius = size.maxDimension * 0.50f,
                             center = Offset(size.width * 0.82f, size.height * 0.78f)
                         )
-                    } else if (homeStyle == HomeUiStyle.NEON_CYBER) {
+                    } else if (homeStyle == HomeUiStyle.NEON_CYBER || tokens.aiAccentLining) {
                         drawLine(
-                            color = primary.copy(alpha = 0.28f),
+                            brush = Brush.horizontalGradient(
+                                listOf(Color.Transparent, (if (homeStyle == HomeUiStyle.NEON_CYBER) primary else tokens.aiLiningColor).copy(alpha = 0.45f), Color.Transparent)
+                            ),
                             start = Offset(0f, 0f),
                             end = Offset(size.width, 0f),
                             strokeWidth = 3f
@@ -256,6 +259,55 @@ fun InteractiveHomeMiniPreview(
                             squareCorner = 14.dp
                         )
                         MiniBottomToolbar(cardSurface.copy(alpha = 0.74f), innerBorderColor, primary, onAccent, textSub, slim = false)
+                    }
+
+                    HomeUiStyle.LIQUID_GLASS -> {
+                        // Floating Liquid Glass top bar overlay preview
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(999.dp),
+                            color = cardSurface.copy(alpha = 0.84f),
+                            border = BorderStroke(0.9.dp, if (effectiveLight) Color(0xFF0F172A).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.24f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("ayushkhoj.app · Liquid bar", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = textMain)
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(tokens.aiLiningColor))
+                            }
+                        }
+                        MiniSearchBar(
+                            surface = cardSurface.copy(alpha = 0.82f),
+                            borderColor = if (effectiveLight) Color(0xFF0F172A).copy(alpha = 0.15f) else Color.White.copy(alpha = 0.24f),
+                            accent = primary,
+                            secondary = secondary,
+                            onAccent = onAccent,
+                            textSub = textSub,
+                            corner = 24.dp,
+                            placeholder = "Floating glass · high contrast"
+                        )
+                        MiniShortcutStrip(cardSurface.copy(alpha = 0.80f), innerBorderColor, primary, textSub, count = 4, squareCorner = 16.dp)
+                        MiniBottomToolbar(cardSurface.copy(alpha = 0.84f), innerBorderColor, primary, onAccent, textSub, slim = false)
+                    }
+
+                    HomeUiStyle.EDITORIAL_MINIMAL -> {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        MiniWordmark(text = "Ayush Khoj", textMain = textMain, accent = primary, centeredOnly = true)
+                        Box(modifier = Modifier.fillMaxWidth().height(0.7.dp).background(innerBorderColor))
+                        MiniSearchBar(
+                            surface = cardSurface,
+                            borderColor = innerBorderColor,
+                            accent = primary,
+                            secondary = primary,
+                            onAccent = onAccent,
+                            textSub = textSub,
+                            corner = 10.dp,
+                            placeholder = "Calm editorial search…"
+                        )
+                        MiniShortcutStrip(cardSurface, innerBorderColor, primary, textSub, count = 4, squareCorner = 8.dp)
+                        MiniBottomToolbar(cardSurface, innerBorderColor, primary, onAccent, textSub, slim = true)
                     }
 
                     HomeUiStyle.MINIMAL_ZEN -> {
@@ -678,8 +730,8 @@ fun ThemePaletteCard(
     val surfaceColor = Color(preset.previewSurfaceHex)
     val accentStart = Color(preset.previewAccentHex)
     val accentEnd = Color(preset.previewAccentEndHex)
-    val titleColor = if (preset.isLight) Color(0xFF111827) else Color(0xFFF8FAFC)
-    val subColor = if (preset.isLight) Color(0xFF475569) else Color(0xFF94A3B8)
+    val titleColor = if (preset.isLight) Color(0xFF14181F) else Color(0xFFF3F6FA)
+    val subColor = if (preset.isLight) Color(0xFF435061) else Color(0xFF9FB0C4)
     val innerBorder = if (preset.isLight) Color(0xFF0F172A).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.14f)
 
     Surface(

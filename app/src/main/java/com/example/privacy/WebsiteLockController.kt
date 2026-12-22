@@ -59,7 +59,8 @@ sealed class NavigationDecision {
     data class BlockMalicious(
         val destinationUrl: String,
         val destinationDomain: String,
-        val reason: String
+        val reason: String,
+        val isDangerousDownload: Boolean = false
     ) : NavigationDecision()
 }
 
@@ -189,7 +190,8 @@ class WebsiteLockController {
                 return NavigationDecision.BlockMalicious(
                     destinationUrl = trimmedDest,
                     destinationDomain = threat.host,
-                    reason = threat.reason
+                    reason = threat.reason,
+                    isDangerousDownload = threat.isDangerousDownload
                 )
             }
         }

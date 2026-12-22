@@ -1,5 +1,8 @@
 package com.example.ui.settings
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +28,10 @@ import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -57,9 +66,11 @@ import com.example.ui.theme.LocalAetherTokens
 @Composable
 fun AboutCreatorScreen(onDismiss: () -> Unit) {
     val tokens = LocalAetherTokens.current
+    val context = LocalContext.current
     val verifiedIdentity = androidx.compose.runtime.remember {
         RuntimeIntegrityGuard.sealAndVerifyCreatorIdentity()
     }
+    val youtubeRed = Color(0xFFCC0000)
 
     FullPanelScaffold(title = "About & Creator", onClose = onDismiss) {
         LazyColumn(
@@ -160,6 +171,96 @@ fun AboutCreatorScreen(onDismiss: () -> Unit) {
                             style = MaterialTheme.typography.labelSmall,
                             color = tokens.textTertiary,
                             textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+
+            // Official YouTube Channel Card with Red Subscribe Button
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = tokens.surface,
+                    border = BorderStroke(0.9.dp, youtubeRed.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(youtubeRed),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "YouTube Channel",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Official YouTube Channel",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = "${BrowserConfig.YOUTUBE_HANDLE} · Updates, demos & tutorials",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                val opened = runCatching {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BrowserConfig.YOUTUBE_SUBSCRIBE_URL))
+                                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    context.startActivity(intent)
+                                    true
+                                }.getOrDefault(false)
+                                if (!opened) {
+                                    Toast.makeText(context, "Unable to open YouTube link", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("about_youtube_subscribe_button"),
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = youtubeRed,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Subscribe on YouTube",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                        }
+                        Text(
+                            text = "Opens YouTube with the official Subscribe confirmation dialog so you stay in full control.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textTertiary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }

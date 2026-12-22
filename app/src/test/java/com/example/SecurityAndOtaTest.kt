@@ -141,6 +141,85 @@ class SecurityAndOtaTest {
     }
 
     @Test
+    fun `trusted https app sources download without warning while spoofed and unknown sites still warn`() {
+        // Trusted HTTPS APK sources (exact domain & legitimate subdomains) pass cleanly
+        assertNull(
+            ThreatShieldEngine.assessDownloadRequest(
+                url = "https://github.com/hackoilll000/Ayush-Khoj-Browser/releases/download/v2.5.0/app.apk",
+                mimeType = "application/vnd.android.package-archive",
+                contentDisposition = "attachment; filename=\"app.apk\"",
+                adBlocker = adBlocker
+            )
+        )
+        assertNull(
+            ThreatShieldEngine.assessDownloadRequest(
+                url = "https://objects.githubusercontent.com/github-production-release-asset/12345/app.apk",
+                mimeType = "application/vnd.android.package-archive",
+                contentDisposition = "",
+                adBlocker = adBlocker
+            )
+        )
+        assertNull(
+            ThreatShieldEngine.assessNavigationUrl(
+                rawUrl = "https://f-droid.org/repo/org.example.app_1.apk",
+                host = "f-droid.org",
+                adBlocker = adBlocker
+            )
+        )
+        assertNull(
+            ThreatShieldEngine.assessDownloadRequest(
+                url = "https://www.apkmirror.com/wp-content/themes/APKMirror/download.php?id=1",
+                mimeType = "application/vnd.android.package-archive",
+                contentDisposition = "attachment; filename=\"safe.apk\"",
+                adBlocker = adBlocker
+            )
+        )
+        // Ordinary HTTPS archive download from non-malicious host does not warn
+        assertNull(
+            ThreatShieldEngine.assessDownloadRequest(
+                url = "https://example.org/files/assets.zip",
+                mimeType = "application/zip",
+                contentDisposition = "attachment; filename=\"assets.zip\"",
+                adBlocker = adBlocker
+            )
+        )
+
+        // Spoofed subdomain pretending to be GitHub MUST still warn
+        val spoofed = ThreatShieldEngine.assessDownloadRequest(
+            url = "https://github.com.evil-download.xyz/release/app.apk",
+            mimeType = "application/vnd.android.package-archive",
+            contentDisposition = "",
+            adBlocker = adBlocker
+        )
+        assertNotNull(spoofed)
+        assertTrue(spoofed!!.isDangerousDownload)
+
+        // Unencrypted HTTP APK even on a known domain MUST still warn
+        val httpGitHub = ThreatShieldEngine.assessDownloadRequest(
+            url = "http://github.com/user/repo/releases/download/v1/app.apk",
+            mimeType = "application/vnd.android.package-archive",
+            contentDisposition = "",
+            adBlocker = adBlocker
+        )
+        assertNotNull(httpGitHub)
+        assertTrue(httpGitHub!!.isDangerousDownload)
+
+        // Temporary user confirmation bypass lets sequential navigation + download checks pass
+        val unknownUrl = "https://unknown-indie-dev.example/builds/tool.apk"
+        assertNotNull(ThreatShieldEngine.assessNavigationUrl(unknownUrl, "unknown-indie-dev.example", adBlocker))
+        ThreatShieldEngine.allowTemporarily(unknownUrl, "unknown-indie-dev.example")
+        assertNull(ThreatShieldEngine.assessNavigationUrl(unknownUrl, "unknown-indie-dev.example", adBlocker))
+        assertNull(
+            ThreatShieldEngine.assessDownloadRequest(
+                url = unknownUrl,
+                mimeType = "application/vnd.android.package-archive",
+                contentDisposition = "",
+                adBlocker = adBlocker
+            )
+        )
+    }
+
+    @Test
     fun `harmful site modal renders exact copy and handles close and proceed actions`() {
         var closed = false
         var proceeded = false

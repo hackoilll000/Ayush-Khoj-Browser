@@ -1,0 +1,17 @@
+Ayush Khoj Browser (AetherBrowse) is a lightweight, privacy-first Android web browser built with Kotlin and Jetpack Compose (Material 3).
+
+KEY FEATURES
+* 23+ Built-in Search Engines plus custom %s search templates.
+* Unified Session & OAuth 2.0 Persistence in Normal mode so logins stay synced when switching search engines.
+* Zero-Trace Ghost Mode isolating cookies, JS storage, beacons, history, and screenshots (FLAG_SECURE).
+* 20 Balanced Dark-Fused & Light Themes with All/Dark/Light filtering and strict WCAG AA contrast.
+* 8 Home Layout Styles (including Liquid Glass, Botanical Bento & Editorial Minimal) and 10 Surface Styles (including Glass Morph 2.0 & Metallic M3).
+* 12 Bundled Local Fonts (SIL OFL 1.1) plus custom .ttf/.otf import, Font Weight, Letter Spacing & Web Page Text Zoom.
+* Customizable Buttons (Pill, Squircle, Soft, Sharp; Filled, Tonal, Outlined, Liquid Glass; 48-60dp height).
+* Liquid Glass Floating Top Bar, Floating Media Control Pill (mute & playback speed), Thumb-Zone Anchored Controls & Emerald AI Accent Lining.
+* 4 User Profile Modes: Default (unrestricted), Minor (locked 18+ Protection ON), Adult (toggleable), and Old / Senior (enlarged UI scale).
+* Local Security: Hardware-backed AndroidKeyStore AES-256-GCM Password Vault, Biometric App Lock, Website Lock, Ad/Tracker Blocker, DoH presets, and optional AI Content Filter (BETA).
+
+PRIVACY & LICENSE
+Zero personal telemetry. All browsing data stays locally on your device.
+Note: Original code and branding are Copyright 2026 Ayush Mondal, All Rights Reserved.

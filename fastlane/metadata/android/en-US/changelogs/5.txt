@@ -1,0 +1,8 @@
+v2.5.0 (versionCode 5)
+- Added 10 new Dark-Fused & Light palettes (20 total) with All/Dark/Light filter chips.
+- Added Liquid Glass, Editorial Minimal, Glass Morph 2.0, Botanical Bento & Metallic M3 styles.
+- Added 7 new local fonts (12 total), Font Weight, Letter Spacing & Customizable Buttons.
+- Added Liquid Glass floating top bar, Floating Media Control Pill & Thumb-Zone anchoring.
+- Added red YouTube Subscribe button (@trbfireops) in About & Creator.
+- Fixed WebView context-wrapper crash and hardened Paste & Go / Omnibox handling.
+- Restored 4 profile modes: Default, Minor, Adult & Old / Senior.

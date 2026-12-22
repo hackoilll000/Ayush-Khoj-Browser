@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Compile Android APK
+    name: Validate, Compile & Package APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -59,6 +59,9 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Compile Unit Tests
+        run: ./gradlew :app:compileDebugUnitTestKotlin --no-daemon
+
       - name: Build Debug APK
         if: ${{ github.event.inputs.build_variant != 'release' }}
         run: ./gradlew assembleDebug --stacktrace --no-daemon
@@ -71,12 +74,22 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease --stacktrace --no-daemon
 
+      - name: Validate APK & Generate SHA-256 Checksums
+        run: |
+          APK_DIR="app/build/outputs/apk/${{ github.event.inputs.build_variant == 'release' && 'release' || 'debug' }}"
+          ls -lh "$APK_DIR"/*.apk
+          test -s "$(ls "$APK_DIR"/*.apk | head -n 1)"
+          sha256sum "$APK_DIR"/*.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: Upload Debug APK Artifact
         if: ${{ github.event.inputs.build_variant != 'release' }}
         uses: actions/upload-artifact@v4
         with:
           name: Ayush-Khoj-Browser-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            SHA256SUMS.txt
           retention-days: 30
 
       - name: Upload Release APK Artifact
@@ -84,5 +97,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Ayush-Khoj-Browser-Release-APK
-          path: app/build/outputs/apk/release/*.apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+            SHA256SUMS.txt
           retention-days: 30

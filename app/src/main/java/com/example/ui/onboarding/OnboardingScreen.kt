@@ -618,7 +618,7 @@ private fun StyleAndThemePickerStage(
             color = tokens.textPrimary
         )
 
-        // Balanced 2x3 grid of all 6 Home Layout Style Presets
+        // Balanced 2×4 grid of all 8 Home Layout Style Presets
         HomeUiStyle.entries.chunked(2).forEach { pair ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { style ->
@@ -630,6 +630,7 @@ private fun StyleAndThemePickerStage(
                         testTag = "onboard_style_${style.id}"
                     )
                 }
+                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
         }
 
@@ -640,7 +641,7 @@ private fun StyleAndThemePickerStage(
             color = tokens.textPrimary
         )
 
-        // Balanced 2x5 grid of all 10 curated palettes
+        // Balanced 2×10 grid of all 20 curated Dark-Fused & Light palettes
         ThemePreset.entries.chunked(2).forEach { pair ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { preset ->

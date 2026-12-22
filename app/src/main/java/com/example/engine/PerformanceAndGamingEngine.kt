@@ -179,10 +179,19 @@ class PerformanceAndGamingMonitor(private val context: Context) {
     companion object {
         const val PROBE_GRAPHICS_CAPABILITIES_SCRIPT = """
             (function(){
+                function loseCtx(ctx) {
+                    try {
+                        if (ctx) {
+                            var ext = ctx.getExtension('WEBGL_lose_context');
+                            if (ext && typeof ext.loseContext === 'function') ext.loseContext();
+                        }
+                    } catch(_) {}
+                }
                 try {
-                    var c = document.createElement('canvas');
-                    var gl = c.getContext('webgl') || c.getContext('experimental-webgl');
-                    var gl2 = c.getContext('webgl2');
+                    var c2d = document.createElement('canvas');
+                    var has2d = !!c2d.getContext('2d');
+                    var c1 = document.createElement('canvas');
+                    var gl = c1.getContext('webgl', { failIfMajorPerformanceCaveat: false }) || c1.getContext('experimental-webgl');
                     var renderer = 'Software/Unavailable';
                     var vendor = 'Unknown';
                     if (gl) {
@@ -190,10 +199,16 @@ class PerformanceAndGamingMonitor(private val context: Context) {
                         renderer = dbg ? (gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || gl.getParameter(gl.RENDERER)) : gl.getParameter(gl.RENDERER);
                         vendor = dbg ? (gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || gl.getParameter(gl.VENDOR)) : gl.getParameter(gl.VENDOR);
                     }
+                    var hasGl = !!gl;
+                    loseCtx(gl);
+                    var c2 = document.createElement('canvas');
+                    var gl2 = c2.getContext('webgl2', { failIfMajorPerformanceCaveat: false });
+                    var hasGl2 = !!gl2;
+                    loseCtx(gl2);
                     return JSON.stringify({
-                        canvas2d: !!c.getContext('2d'),
-                        webgl: !!gl,
-                        webgl2: !!gl2,
+                        canvas2d: has2d,
+                        webgl: hasGl,
+                        webgl2: hasGl2,
                         webgpu: !!(navigator && navigator.gpu),
                         wasm: typeof WebAssembly === 'object',
                         offscreen: typeof OffscreenCanvas === 'function',

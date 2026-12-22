@@ -66,6 +66,9 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -97,9 +100,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -294,6 +299,31 @@ fun BrowserMainShell(
                     }
                 } else {
                     TabViewportContent(state, activeTab?.id.orEmpty(), viewModel, onVoiceSearch)
+                }
+
+                // Floating Liquid Glass Media Control Pill (anchored in lower thumb zone above dock)
+                val showMediaPill = tokens.floatingMediaPill &&
+                    activeTab != null &&
+                    !activeTab.isHome &&
+                    !state.isFullscreenVideo &&
+                    (activeTab.isPlayingMedia || isLikelyMediaUrl(activeTab.url))
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showMediaPill,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(start = 14.dp, bottom = if (isDockExpandedInWeb) 92.dp else 18.dp, end = 82.dp)
+                        .zIndex(2.1f),
+                    enter = fadeIn(tween(tokens.animDurationMs(200))) + slideInVertically(tween(tokens.animDurationMs(220))) { it / 2 },
+                    exit = fadeOut(tween(tokens.animDurationMs(160))) + slideOutVertically(tween(tokens.animDurationMs(180))) { it / 2 }
+                ) {
+                    if (activeTab != null) {
+                        FloatingMediaControlPill(
+                            isMuted = activeTab.isMuted,
+                            onToggleMute = { viewModel.toggleMuteTab(activeTab.id) },
+                            onSelectSpeed = { viewModel.setVideoSpeed(it) }
+                        )
+                    }
                 }
 
                 if (!toolbarAtTop && !state.isFullscreenVideo) {
@@ -585,15 +615,26 @@ private fun TopAddressBar(
         WebsiteLockVisualState.LOCKED_BLOCKED_ATTEMPT -> tokens.burnEmber
     }
 
+    val isLiquidBar = tokens.liquidGlassTopBar ||
+        tokens.homeStyle == com.example.core.config.HomeUiStyle.LIQUID_GLASS ||
+        tokens.designStyle == com.example.core.config.DesignStylePreset.LIQUID_GLASS
+    val barBg = if (isLiquidBar) tokens.background.copy(alpha = 0.90f) else tokens.surface
+    val pillBg = if (isLiquidBar) tokens.glassSurface.copy(alpha = maxOf(tokens.glassSurface.alpha, 0.90f)) else tokens.elevatedSurface
+    val pillBorder = when {
+        tokens.aiAccentLining && websiteLockState == WebsiteLockVisualState.LOCKED -> tokens.aiLiningColor.copy(alpha = 0.65f)
+        isLiquidBar -> tokens.specularHighlight.copy(alpha = if (tokens.isLight) 0.85f else 0.28f)
+        else -> tokens.hairlineBorder
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(tokens.surface)
+            .background(barBg)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(horizontal = if (isLiquidBar) 12.dp else 10.dp, vertical = if (isLiquidBar) 8.dp else 8.dp)
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         onDragStart = { dragAccum = 0f },
@@ -612,12 +653,38 @@ private fun TopAddressBar(
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
+                    .then(
+                        if (isLiquidBar) {
+                            Modifier.shadow(
+                                elevation = if (tokens.isLight) 6.dp else 10.dp,
+                                shape = RoundedCornerShape(999.dp),
+                                ambientColor = Color.Black.copy(alpha = if (tokens.isLight) 0.12f else 0.35f)
+                            )
+                        } else Modifier
+                    )
                     .clip(RoundedCornerShape(999.dp))
+                    .drawWithContent {
+                        drawContent()
+                        if (isLiquidBar) {
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        if (tokens.aiAccentLining) tokens.aiLiningColor.copy(alpha = 0.45f) else tokens.specularHighlight,
+                                        Color.Transparent
+                                    )
+                                ),
+                                start = Offset(24f, 1.5f),
+                                end = Offset(size.width - 24f, 1.5f),
+                                strokeWidth = 1.6f
+                            )
+                        }
+                    }
                     .clickable(onClick = onOpenOmnibox)
                     .testTag("top_address_pill"),
                 shape = RoundedCornerShape(999.dp),
-                color = tokens.elevatedSurface,
-                border = BorderStroke(0.6.dp, tokens.hairlineBorder)
+                color = pillBg,
+                border = BorderStroke(if (isLiquidBar) 0.9.dp else 0.6.dp, pillBorder)
             ) {
                 Row(
                     modifier = Modifier
@@ -767,12 +834,13 @@ internal fun CollapsibleBottomDockHost(
     onMenu: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalAetherTokens.current
     if (isHome) {
         AnimatedVisibility(
             modifier = modifier,
             visible = !isToolbarHidden,
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it }
+            enter = slideInVertically(tween(tokens.animDurationMs(220))) { it },
+            exit = slideOutVertically(tween(tokens.animDurationMs(180))) { it }
         ) {
             FloatingGlassDock(
                 canGoBack = canGoBack,
@@ -796,14 +864,14 @@ internal fun CollapsibleBottomDockHost(
             modifier = modifier,
             targetState = isExpandedInWeb,
             transitionSpec = {
-                val dur = if (reducedMotion) 0 else 220
+                val dur = if (reducedMotion) 0 else tokens.animDurationMs(220)
                 (scaleIn(
-                    initialScale = 0.72f,
+                    initialScale = 0.78f,
                     transformOrigin = TransformOrigin(0.92f, 0.90f),
                     animationSpec = tween(dur)
                 ) + fadeIn(animationSpec = tween(dur))) togetherWith
                     (scaleOut(
-                        targetScale = 0.72f,
+                        targetScale = 0.78f,
                         transformOrigin = TransformOrigin(0.92f, 0.90f),
                         animationSpec = tween(dur)
                     ) + fadeOut(animationSpec = tween(dur)))
@@ -1639,3 +1707,108 @@ private fun ReaderModeOverlay(
         }
     }
 }
+
+private fun isLikelyMediaUrl(url: String): Boolean {
+    val lower = url.lowercase()
+    return lower.contains("youtube.com/watch") ||
+        lower.contains("m.youtube.com/watch") ||
+        lower.contains("youtu.be/") ||
+        lower.contains("youtube.com/shorts") ||
+        lower.contains("vimeo.com/") ||
+        lower.contains("dailymotion.com/video") ||
+        lower.contains("twitch.tv/") ||
+        lower.contains("open.spotify.com/") ||
+        lower.contains("soundcloud.com/")
+}
+
+@Composable
+private fun FloatingMediaControlPill(
+    isMuted: Boolean,
+    onToggleMute: () -> Unit,
+    onSelectSpeed: (Float) -> Unit
+) {
+    val tokens = LocalAetherTokens.current
+    val speeds = remember { listOf(1.0f, 1.25f, 1.5f, 2.0f) }
+    var speedIdx by remember { mutableStateOf(0) }
+    val currentSpeed = speeds[speedIdx]
+    val borderColor = if (tokens.aiAccentLining) tokens.aiLiningColor.copy(alpha = 0.55f) else tokens.specularHighlight
+
+    Surface(
+        modifier = Modifier
+            .shadow(
+                elevation = if (tokens.isLight) 8.dp else 12.dp,
+                shape = RoundedCornerShape(999.dp),
+                ambientColor = Color.Black.copy(alpha = if (tokens.isLight) 0.14f else 0.42f)
+            )
+            .drawWithContent {
+                drawContent()
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, tokens.specularHighlight, Color.Transparent)
+                    ),
+                    start = Offset(20f, 1.5f),
+                    end = Offset(size.width - 20f, 1.5f),
+                    strokeWidth = 1.6f
+                )
+            }
+            .testTag("floating_media_control_pill"),
+        shape = RoundedCornerShape(999.dp),
+        color = tokens.glassSurface.copy(alpha = maxOf(tokens.glassSurface.alpha, 0.93f)),
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            IconButton(
+                onClick = onToggleMute,
+                modifier = Modifier.testTag("media_pill_mute_button")
+            ) {
+                Icon(
+                    imageVector = if (isMuted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
+                    contentDescription = if (isMuted) "Unmute tab audio" else "Mute tab audio",
+                    tint = if (isMuted) tokens.burnEmber else tokens.statusSafe,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .height(20.dp)
+                    .size(width = 1.dp, height = 20.dp)
+                    .background(tokens.hairlineBorder)
+            )
+            Surface(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable {
+                        speedIdx = (speedIdx + 1) % speeds.size
+                        onSelectSpeed(speeds[speedIdx])
+                    }
+                    .testTag("media_pill_speed_button"),
+                shape = RoundedCornerShape(999.dp),
+                color = Color.Transparent
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Speed,
+                        contentDescription = "Cycle video playback speed",
+                        tint = tokens.primaryAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (currentSpeed == 1.0f) "1×" else if (currentSpeed == 2.0f) "2×" else "${currentSpeed}×",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.textPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+

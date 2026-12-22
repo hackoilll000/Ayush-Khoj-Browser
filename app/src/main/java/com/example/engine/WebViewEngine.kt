@@ -399,8 +399,9 @@ class WebViewEngine(
                         adBlocker = adBlocker
                     )
                     if (downloadThreat != null) {
+                        val resolvedMime = com.example.privacy.ThreatShieldEngine.inferMimeTypeForUrl(safeUrl, safeMime)
                         webView.post { runCatching { webView.stopLoading() } }
-                        callbacks.onMaliciousBlocked(safeUrl, downloadThreat.host, downloadThreat.reason, true, safeMime)
+                        callbacks.onMaliciousBlocked(safeUrl, downloadThreat.host, downloadThreat.reason, true, resolvedMime)
                         return@runCatching
                     }
                 }
@@ -445,13 +446,16 @@ class WebViewEngine(
                                 return@runCatching emptyBlockedResponse()
                             }
                             is NavigationDecision.BlockMalicious -> {
+                                val resolvedMime = if (decision.isDangerousDownload) {
+                                    com.example.privacy.ThreatShieldEngine.inferMimeTypeForUrl(decision.destinationUrl)
+                                } else ""
                                 view?.post { runCatching { view.stopLoading() } }
                                 callbacks.onMaliciousBlocked(
                                     decision.destinationUrl,
                                     decision.destinationDomain,
                                     decision.reason,
-                                    false,
-                                    ""
+                                    decision.isDangerousDownload,
+                                    resolvedMime
                                 )
                                 return@runCatching emptyBlockedResponse()
                             }
@@ -545,13 +549,16 @@ class WebViewEngine(
                             return@runCatching true
                         }
                         is NavigationDecision.BlockMalicious -> {
+                            val resolvedMime = if (decision.isDangerousDownload) {
+                                com.example.privacy.ThreatShieldEngine.inferMimeTypeForUrl(decision.destinationUrl)
+                            } else ""
                             runCatching { view?.stopLoading() }
                             callbacks.onMaliciousBlocked(
                                 decision.destinationUrl,
                                 decision.destinationDomain,
                                 decision.reason,
-                                false,
-                                ""
+                                decision.isDangerousDownload,
+                                resolvedMime
                             )
                             return@runCatching true
                         }
@@ -650,14 +657,6 @@ class WebViewEngine(
 
                     injectUserscriptsForStage(safeUrl, "document-end")
                     injectUserscriptsForStage(safeUrl, "document-idle")
-
-                    // Probe WebGL/WebGL2 once per engine and skip on low-RAM devices to prevent GPU OOM crashes
-                    if (!hasProbedGraphics && !isLowRamDevice && safeUrl.startsWith("http")) {
-                        hasProbedGraphics = true
-                        evaluateJavascript(PerformanceAndGamingMonitor.PROBE_GRAPHICS_CAPABILITIES_SCRIPT) { json ->
-                            callbacks.onGraphicsCapabilitiesProbed(json)
-                        }
-                    }
 
                     val cert = runCatching { view?.certificate }.getOrNull()
                     val sslInfo = runCatching {
@@ -923,6 +922,20 @@ class WebViewEngine(
     fun applyVideoSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.25f, 4.0f)
         safeEvalJs("document.querySelectorAll('video').forEach(v=>{v.playbackRate=$clamped;});")
+    }
+
+    /**
+     * Probes WebGL/WebGL2 capabilities lazily (only when opening the Performance Center)
+     * so routine browsing does not spin up extra GPU/DRM contexts.
+     */
+    fun probeGraphicsCapabilities() {
+        if (isDestroyed || hasProbedGraphics || isLowRamDevice) return
+        val currentUrl = runCatching { webView.url.orEmpty() }.getOrDefault("")
+        if (!currentUrl.startsWith("http")) return
+        hasProbedGraphics = true
+        evaluateJavascript(PerformanceAndGamingMonitor.PROBE_GRAPHICS_CAPABILITIES_SCRIPT) { json ->
+            callbacks.onGraphicsCapabilitiesProbed(json)
+        }
     }
 
     fun captureThumbnail(): Bitmap? {

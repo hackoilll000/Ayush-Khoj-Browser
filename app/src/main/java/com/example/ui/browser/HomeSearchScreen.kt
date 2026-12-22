@@ -189,22 +189,27 @@ fun HomeSearchScreen(
     )
 
     val homeStyle = tokens.homeStyle
-    val isGlassStyle = homeStyle == HomeUiStyle.GLASS_LUXURY
+    val isGlassStyle = homeStyle == HomeUiStyle.GLASS_LUXURY || homeStyle == HomeUiStyle.LIQUID_GLASS
+    val isLiquidGlass = homeStyle == HomeUiStyle.LIQUID_GLASS || tokens.designStyle == DesignStylePreset.LIQUID_GLASS
+    val isEditorial = homeStyle == HomeUiStyle.EDITORIAL_MINIMAL || tokens.designStyle == DesignStylePreset.EDITORIAL_MINIMAL
     val isZenStyle = homeStyle == HomeUiStyle.MINIMAL_ZEN || tokens.designStyle == DesignStylePreset.MINIMAL_ZEN
     val isCyberStyle = homeStyle == HomeUiStyle.NEON_CYBER || tokens.designStyle == DesignStylePreset.CYBERPUNK_TERMINAL
-    val isBentoStyle = homeStyle == HomeUiStyle.BENTO_GRID
-    val isCompactBottomStyle = homeStyle == HomeUiStyle.CLASSIC_COMPACT
+    val isBentoStyle = homeStyle == HomeUiStyle.BENTO_GRID || tokens.designStyle == DesignStylePreset.BOTANICAL_BENTO
+    val isCompactBottomStyle = homeStyle == HomeUiStyle.CLASSIC_COMPACT || (tokens.thumbZoneAnchor && !isZenStyle)
 
     val squircleRadius = when {
         isCyberStyle -> 8.dp
         tokens.designStyle == DesignStylePreset.NEOBRUTALISM -> 8.dp
+        isEditorial -> 10.dp
+        isLiquidGlass -> 22.dp
         isGlassStyle -> 20.dp
         else -> 18.dp
     }
     val omniboxShape = RoundedCornerShape(
         when {
             isCyberStyle -> 10.dp
-            isBentoStyle -> 16.dp
+            isEditorial -> 12.dp
+            isBentoStyle -> 18.dp
             else -> 28.dp
         }
     )
@@ -217,7 +222,7 @@ fun HomeSearchScreen(
             .fillMaxSize()
             .background(
                 if (isGhost) {
-                    Brush.verticalGradient(listOf(Color(0xFF0A080C), Color(0xFF130D11)))
+                    Brush.verticalGradient(listOf(Color(0xFF0E0D11), Color(0xFF171318)))
                 } else {
                     Brush.verticalGradient(listOf(tokens.background, tokens.backgroundBottom))
                 }
@@ -399,12 +404,16 @@ fun HomeSearchScreen(
                 Text(
                     text = if (isGhost) "Ghost Mode" else BrowserConfig.APP_DISPLAY_NAME,
                     style = MaterialTheme.typography.displayMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (isEditorial) FontWeight.Normal else FontWeight.SemiBold,
                         fontSize = if (isSenior) 32.sp else 28.sp,
-                        letterSpacing = (-0.5).sp,
-                        fontFamily = if (isCyberStyle) JetBrainsMonoFamily else FontFamily.Default
+                        letterSpacing = if (isEditorial) 0.4.sp else (-0.5).sp,
+                        fontFamily = when {
+                            isCyberStyle -> JetBrainsMonoFamily
+                            isEditorial -> com.example.ui.theme.LoraFamily
+                            else -> MaterialTheme.typography.displayMedium.fontFamily
+                        }
                     ),
-                    color = if (isGhost) Color(0xFFFFF7ED) else tokens.textPrimary,
+                    color = if (isGhost) Color(0xFFF7EFE9) else tokens.textPrimary,
                     textAlign = TextAlign.Center
                 )
                 if (!isZenStyle) {
@@ -524,16 +533,20 @@ fun HomeSearchScreen(
                         .testTag("center_search_bar"),
                     shape = omniboxShape,
                     color = when {
-                        isGhost -> Color(0xFF171216)
+                        isGhost -> Color(0xFF1A151B)
+                        isLiquidGlass -> tokens.glassSurface.copy(alpha = maxOf(tokens.glassSurface.alpha, 0.88f))
                         isGlassStyle -> tokens.glassSurface
                         else -> tokens.glassSurface
                     },
-                    border = if (tokens.borderWidthDp > 0f || isCyberStyle || isGlassStyle) {
+                    border = if (tokens.borderWidthDp > 0f || isCyberStyle || isGlassStyle || tokens.aiAccentLining) {
                         BorderStroke(
                             width = if (prefs.aiSearchMode || isCyberStyle) 1.3.dp else tokens.borderWidthDp.coerceAtLeast(0.9f).dp,
                             color = when {
                                 isCyberStyle -> modeAccent.copy(alpha = 0.72f)
-                                prefs.aiSearchMode || isGhost -> modeAccent.copy(alpha = 0.65f)
+                                prefs.aiSearchMode -> tokens.aiLiningColor.copy(alpha = 0.78f)
+                                isGhost -> modeAccent.copy(alpha = 0.55f)
+                                tokens.aiAccentLining -> tokens.aiLiningColor.copy(alpha = if (tokens.isLight) 0.34f else 0.40f)
+                                isLiquidGlass -> tokens.specularHighlight
                                 isGlassStyle -> if (tokens.isLight) Color(0xFF0F172A).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.22f)
                                 else -> tokens.hairlineBorder
                             }
@@ -613,7 +626,7 @@ fun HomeSearchScreen(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(if (isCyberStyle) RoundedCornerShape(8.dp) else CircleShape)
+                                .clip(RoundedCornerShape(tokens.buttonShapePreset.radiusDp.dp))
                                 .background(accentBrush),
                             contentAlignment = Alignment.Center
                         ) {

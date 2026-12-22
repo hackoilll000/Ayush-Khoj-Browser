@@ -1,0 +1,40 @@
+name: Bug Report
+description: Report a crash, glitch, or unexpected behavior in Ayush Khoj Browser.
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug or crash.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Ayush Khoj Browser
+        2. Tap the search bar
+        3. Enter query or URL
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: App Version / APK File
+      placeholder: e.g. AyushKhoj_Debug_Optimized.APK (v2.5.0, code 5)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Android Version & Device Model
+      placeholder: e.g. Android 14, Pixel 7
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Screenshots (optional)
+      description: Attach relevant stack trace or screenshot (remove any private URLs/tokens).

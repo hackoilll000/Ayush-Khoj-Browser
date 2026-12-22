@@ -1,9 +1,10 @@
 THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
 
 Ayush Khoj Browser (© 2026 Ayush Mondal, Class 9th) incorporates the following
-open-source libraries under their respective licenses:
+open-source libraries and fonts under their respective licenses:
 
-- AndroidX (Core, Activity, Lifecycle, Biometric, DataStore, Room, WebKit, Navigation)
+- AndroidX (Core, Activity, Lifecycle, Biometric, DataStore, Room, WebKit,
+  Navigation, Fragment)
   License: Apache License 2.0
   https://developer.android.com/jetpack
 
@@ -26,10 +27,16 @@ open-source libraries under their respective licenses:
   License: Apache License 2.0
   https://coil-kt.github.io/coil/
 
-- Google Fonts bundled locally (Space Grotesk, Inter, JetBrains Mono, Playfair Display)
+- ZXing ("Zebra Crossing") Core Barcode Library
+  License: Apache License 2.0
+  https://github.com/zxing/zxing
+
+- Google Fonts bundled locally in app/src/main/res/font/
+  (Plus Jakarta Sans, Inter, Outfit, DM Sans, Manrope, Sora, Lexend,
+   Space Grotesk, Lora, Playfair Display, JetBrains Mono, Fira Code)
   License: SIL Open Font License 1.1
   https://fonts.google.com
 
-Note: Third-party libraries remain the property of their respective authors and
-are not covered by the proprietary All Rights Reserved license applied to
-Ayush Khoj Browser's original code, branding, and creator assets.
+Note: Third-party libraries and fonts remain the property of their respective
+authors and are not covered by the proprietary All Rights Reserved license
+applied to Ayush Khoj Browser's original code, branding, and creator assets.

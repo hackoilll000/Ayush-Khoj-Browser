@@ -64,8 +64,11 @@ import com.example.core.config.AnimationSpeedPreset
 import com.example.core.config.BackgroundStyle
 import com.example.core.config.BrowserConfig
 import com.example.core.config.BrowserFontPreset
+import com.example.core.config.ButtonShapePreset
+import com.example.core.config.ButtonStylePreset
 import com.example.core.config.ColorSurfaceMode
 import com.example.core.config.DesignStylePreset
+import com.example.core.config.FontWeightMode
 import com.example.core.config.HomeUiStyle
 import com.example.core.config.TabSwitcherStyle
 import com.example.core.config.ThemePreset
@@ -75,6 +78,7 @@ import com.example.core.config.UiDensityMode
 import com.example.core.preferences.PrefKeys
 import com.example.ui.browser.BrowserUiState
 import com.example.ui.browser.BrowserViewModel
+import com.example.ui.components.AetherActionButton
 import com.example.ui.components.GlassCard
 import com.example.ui.components.HomeStylePresetCard
 import com.example.ui.components.InteractiveHomeMiniPreview
@@ -107,6 +111,7 @@ fun CustomizationStudioScreen(
 
     var themeJsonInput by remember { mutableStateOf("") }
     var themeJsonStatus by remember { mutableStateOf("") }
+    var paletteFilter by remember { mutableStateOf("all") }
 
     // Zero-permission Photo Picker for Custom Wallpaper
     val wallpaperPicker = rememberLauncherForActivityResult(
@@ -208,8 +213,30 @@ fun CustomizationStudioScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text("Curated Palettes (${ThemePreset.entries.size})", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
-                    ThemePreset.entries.chunked(2).forEach { pair ->
+                    val filteredPalettes = remember(paletteFilter) {
+                        when (paletteFilter) {
+                            "dark" -> ThemePreset.entries.filter { !it.isLight }
+                            "light" -> ThemePreset.entries.filter { it.isLight }
+                            else -> ThemePreset.entries
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Curated Palettes (${filteredPalettes.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tokens.textPrimary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SmallPillChip("All", paletteFilter == "all") { paletteFilter = "all" }
+                            SmallPillChip("Dark", paletteFilter == "dark") { paletteFilter = "dark" }
+                            SmallPillChip("Light", paletteFilter == "light") { paletteFilter = "light" }
+                        }
+                    }
+                    filteredPalettes.chunked(2).forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -408,6 +435,95 @@ fun CustomizationStudioScreen(
                     StudioSliderRow("Web Page Text Zoom", "${prefs.webTextZoomPercent}%", prefs.webTextZoomPercent.toFloat(), 50f..200f) {
                         viewModel.setWebTextZoom(it.toInt())
                     }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.hairlineBorder)
+                    Text("Font Weight", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FontWeightMode.entries.forEach { wm ->
+                            SmallPillChip(wm.label, prefs.fontWeightMode == wm) {
+                                viewModel.selectFontWeightMode(wm)
+                            }
+                        }
+                    }
+                    StudioSliderRow(
+                        label = "Letter Spacing",
+                        valueText = "${"%.2f".format(prefs.letterSpacingSp)} sp",
+                        value = prefs.letterSpacingSp,
+                        range = -0.3f..1.0f,
+                        onValueChange = viewModel::setLetterSpacingSp
+                    )
+                }
+            }
+
+            // 5B. Customizable Buttons, Liquid Glass & Thumb-Zone Ergonomics
+            item {
+                StudioSectionCard("Buttons · Liquid Glass · Thumb Zone") {
+                    Text("Button Shape", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ButtonShapePreset.entries.forEach { bs ->
+                            SmallPillChip(bs.label, prefs.buttonShapePreset == bs) {
+                                viewModel.selectButtonShapePreset(bs)
+                            }
+                        }
+                    }
+                    Text("Button Surface Style", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ButtonStylePreset.entries.forEach { st ->
+                            SmallPillChip(st.label, prefs.buttonStylePreset == st) {
+                                viewModel.selectButtonStylePreset(st)
+                            }
+                        }
+                    }
+                    StudioSliderRow(
+                        label = "Button Height (≥ 48dp accessible)",
+                        valueText = "${prefs.buttonHeightDp} dp",
+                        value = prefs.buttonHeightDp.toFloat(),
+                        range = 48f..60f
+                    ) {
+                        viewModel.setButtonHeightDp(it.toInt())
+                    }
+                    AetherActionButton(
+                        onClick = { viewModel.selectButtonStylePreset(prefs.buttonStylePreset) },
+                        modifier = Modifier.fillMaxWidth().testTag("studio_button_live_preview")
+                    ) {
+                        Text(
+                            text = "Live Button · ${prefs.buttonShapePreset.label} / ${prefs.buttonStylePreset.label}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                    StudioToggleRow(
+                        title = "Thumb-Zone Anchored Controls",
+                        subtitle = "Keep search bar & quick actions in lower one-hand reach",
+                        checked = prefs.thumbZoneAnchor
+                    ) { viewModel.setThumbZoneAnchor(it) }
+                    StudioToggleRow(
+                        title = "Liquid Glass Floating Top Bar",
+                        subtitle = "Crisp optical top bar pill with high-contrast scrim",
+                        checked = prefs.liquidGlassTopBar
+                    ) { viewModel.setLiquidGlassTopBar(it) }
+                    StudioToggleRow(
+                        title = "Floating Media Control Pill",
+                        subtitle = "Show mute & speed pill on video/audio sites",
+                        checked = prefs.floatingMediaPill
+                    ) { viewModel.setFloatingMediaPill(it) }
+                    StudioToggleRow(
+                        title = "Emerald AI Accent Lining",
+                        subtitle = "Refined luminous edge lining on floating bars & search",
+                        checked = prefs.aiAccentLining
+                    ) { viewModel.setAiAccentLining(it) }
+                    StudioToggleRow(
+                        title = "Restrict Blur to Floating Layers",
+                        subtitle = "Prevents GPU cost & keeps text sharp over busy pages",
+                        checked = prefs.restrictedBlurOnly
+                    ) { viewModel.setRestrictedBlurOnly(it) }
                 }
             }
 

@@ -28,12 +28,35 @@ data class ThreatAssessment(
 object ThreatShieldEngine {
 
     private val allowedOnceKeys = ConcurrentHashMap.newKeySet<String>()
+    private val temporaryAllowedKeys = ConcurrentHashMap<String, Long>()
 
     private val dangerousExecutableExtensions = setOf(
         ".apk", ".exe", ".bat", ".scr", ".msi", ".cmd", ".vbs", ".pif", ".com", ".jar", ".sh", ".deb"
     )
 
     private val riskyDropperArchives = setOf(".zip", ".rar", ".7z", ".iso", ".img")
+
+    /**
+     * Trusted HTTPS software & APK distribution hosts.
+     * Matched strictly by exact domain or proper `.domain` suffix so spoofs like
+     * `github.com.evil.xyz` are NEVER treated as trusted.
+     */
+    private val trustedDownloadHosts = setOf(
+        // GitHub & GitHub release asset CDNs
+        "github.com", "githubusercontent.com", "githubassets.com",
+        // Open-source Android & code hosting forges
+        "f-droid.org", "izzysoft.de", "gitlab.com", "codeberg.org",
+        "bitbucket.org", "sourceforge.net", "fossdroid.com", "gitea.com",
+        // Reputable APK repositories & privacy browsers
+        "apkmirror.com", "apkpure.com", "apkpure.net",
+        "uptodown.com", "uptodown.net", "apkcombo.com", "aptoide.com",
+        "divestos.org", "cromite.org", "obtainium.imranr.dev",
+        // Official app stores & first-party software CDNs
+        "play.google.com", "googleapis.com", "googleusercontent.com", "gvt1.com",
+        "apps.apple.com", "amazon.com", "galaxystore.samsung.com", "samsungapps.com",
+        "microsoft.com", "windowsupdate.com", "mozilla.org", "cloudflare.com",
+        "archive.org"
+    )
 
     private val extraPhishingAndDrainerHosts = setOf(
         "login-verify-account.com", "secure-update-billing.com", "paypal-security-verify.net",
@@ -58,13 +81,47 @@ object ThreatShieldEngine {
     fun allowOnce(url: String, host: String = "") {
         val cleanUrl = url.trim().lowercase()
         if (cleanUrl.isNotEmpty()) allowedOnceKeys.add(cleanUrl)
-        val cleanHost = host.trim().lowercase()
+        val cleanHost = host.trim().lowercase().removePrefix("www.")
         if (cleanHost.isNotEmpty()) allowedOnceKeys.add("host:$cleanHost")
     }
 
-    fun isExplicitlyAllowedOnce(url: String, host: String): Boolean {
+    /**
+     * Grants a short-lived bypass (default 20s) after an explicit user "Proceed Anyway" / "Download Anyway"
+     * confirmation so sequential WebView checks (shouldInterceptRequest, shouldOverrideUrlLoading,
+     * redirects, and DownloadListener) do not consume a one-shot token and re-block the user's choice.
+     */
+    fun allowTemporarily(url: String, host: String = "", ttlMs: Long = 20_000L) {
+        val expiresAt = System.currentTimeMillis() + ttlMs
         val cleanUrl = url.trim().lowercase()
-        val cleanHost = host.trim().lowercase()
+        if (cleanUrl.isNotEmpty()) temporaryAllowedKeys[cleanUrl] = expiresAt
+        val cleanHost = host.trim().lowercase().removePrefix("www.")
+        if (cleanHost.isNotEmpty()) temporaryAllowedKeys["host:$cleanHost"] = expiresAt
+    }
+
+    private fun isTemporarilyAllowed(url: String, host: String): Boolean {
+        val now = System.currentTimeMillis()
+        val cleanUrl = url.trim().lowercase()
+        val cleanHost = host.trim().lowercase().removePrefix("www.")
+        val urlExpiry = temporaryAllowedKeys[cleanUrl]
+        if (urlExpiry != null) {
+            if (urlExpiry > now) return true
+            temporaryAllowedKeys.remove(cleanUrl, urlExpiry)
+        }
+        if (cleanHost.isNotEmpty()) {
+            val hostKey = "host:$cleanHost"
+            val hostExpiry = temporaryAllowedKeys[hostKey]
+            if (hostExpiry != null) {
+                if (hostExpiry > now) return true
+                temporaryAllowedKeys.remove(hostKey, hostExpiry)
+            }
+        }
+        return false
+    }
+
+    fun isExplicitlyAllowedOnce(url: String, host: String): Boolean {
+        if (isTemporarilyAllowed(url, host)) return true
+        val cleanUrl = url.trim().lowercase()
+        val cleanHost = host.trim().lowercase().removePrefix("www.")
         if (allowedOnceKeys.remove(cleanUrl)) {
             if (cleanHost.isNotEmpty()) allowedOnceKeys.remove("host:$cleanHost")
             return true
@@ -77,6 +134,46 @@ object ThreatShieldEngine {
 
     fun clearAllowances() {
         allowedOnceKeys.clear()
+        temporaryAllowedKeys.clear()
+    }
+
+    fun isTrustedDownloadHost(host: String): Boolean {
+        val clean = host.trim().lowercase().removePrefix("www.").trimEnd('.')
+        if (clean.isEmpty()) return false
+        return trustedDownloadHosts.any { trusted ->
+            clean == trusted || clean.endsWith(".$trusted")
+        }
+    }
+
+    fun isLikelyDownloadUrl(
+        url: String,
+        mimeType: String = "",
+        contentDisposition: String = ""
+    ): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        val uri = runCatching { URI(trimmed) }.getOrNull()
+        val lowerPath = (uri?.path ?: trimmed.substringBefore('?')).lowercase()
+        val lowerMime = mimeType.lowercase()
+        val lowerDisp = contentDisposition.lowercase()
+        val allExts = dangerousExecutableExtensions + riskyDropperArchives
+        return allExts.any { ext -> lowerPath.endsWith(ext) || lowerDisp.contains(ext) } ||
+            lowerMime.contains("application/vnd.android.package-archive") ||
+            lowerMime.contains("application/x-msdownload") ||
+            lowerMime.contains("application/x-executable") ||
+            lowerMime.contains("application/x-sh")
+    }
+
+    fun inferMimeTypeForUrl(url: String, providedMime: String = ""): String {
+        val clean = providedMime.trim()
+        if (clean.isNotBlank() && clean != "application/octet-stream") return clean
+        val lowerPath = (runCatching { URI(url.trim()).path }.getOrNull() ?: url.substringBefore('?')).lowercase()
+        return when {
+            lowerPath.endsWith(".apk") -> "application/vnd.android.package-archive"
+            lowerPath.endsWith(".zip") -> "application/zip"
+            lowerPath.endsWith(".pdf") -> "application/pdf"
+            else -> "application/octet-stream"
+        }
     }
 
     fun assessNavigationUrl(
@@ -94,7 +191,7 @@ object ThreatShieldEngine {
         val uri = runCatching { URI(trimmed) }.getOrNull()
         val scheme = uri?.scheme?.lowercase().orEmpty()
 
-        // Respect explicit one-shot "Proceed Anyway"
+        // Respect explicit user bypass (one-shot or active short-lived confirmation window)
         if (isExplicitlyAllowedOnce(trimmed, cleanHost)) {
             return null
         }
@@ -150,19 +247,20 @@ object ThreatShieldEngine {
             )
         }
 
-        // 6. Direct navigation to dangerous binaries or unencrypted HTTP archive droppers
+        // 6. Direct navigation to executable packages or unencrypted HTTP archives
         val cleanPath = (uri?.path ?: lowerUrl.substringBefore('?')).lowercase()
         val dangerousExt = dangerousExecutableExtensions.firstOrNull { cleanPath.endsWith(it) }
-        if (dangerousExt != null) {
+        val isTrustedHttpsSource = scheme == "https" && (isTrustedDownloadHost(cleanHost) || cleanHost in localSafeHosts)
+        if (dangerousExt != null && !isTrustedHttpsSource) {
             val isHttp = scheme == "http"
             return ThreatAssessment(
                 url = trimmed,
                 host = cleanHost.ifBlank { "unknown" },
                 category = if (isHttp) ThreatCategory.UNENCRYPTED_DANGEROUS_BINARY else ThreatCategory.DRIVE_BY_BINARY_DOWNLOAD,
                 reason = if (isHttp) {
-                    "Unencrypted HTTP request attempts to deliver a dangerous '$dangerousExt' executable."
+                    "Unencrypted HTTP request attempts to deliver an executable ('$dangerousExt') that could be tampered with."
                 } else {
-                    "This link points directly to an executable '$dangerousExt' installer package."
+                    "This '$dangerousExt' file comes from an unverified website. Only download if you trust this source."
                 },
                 isDangerousDownload = true
             )
@@ -182,8 +280,8 @@ object ThreatShieldEngine {
     }
 
     /**
-     * Checks WebView `DownloadListener` triggers to intercept dangerous binary or silent dropper downloads
-     * before any payload is saved to storage.
+     * Checks WebView `DownloadListener` triggers to warn on unverified or dangerous binary downloads
+     * while allowing reputable HTTPS app sources (GitHub, F-Droid, APKMirror, Uptodown, etc.) seamlessly.
      */
     fun assessDownloadRequest(
         url: String,
@@ -197,15 +295,25 @@ object ThreatShieldEngine {
         val host = uri?.host.orEmpty().lowercase().removePrefix("www.")
         val scheme = uri?.scheme?.lowercase().orEmpty()
 
+        // Respect explicit user bypass before any check consumes tokens
+        if (isTemporarilyAllowed(trimmed, host)) return null
+
         // First run standard navigation checks (phishing host, raw IP, HTTP binary, etc.)
         val navThreat = assessNavigationUrl(trimmed, host, adBlocker)
         if (navThreat != null) return navThreat.copy(isDangerousDownload = true)
+
+        // Allow clean HTTPS downloads from verified app/software distribution sources
+        val isTrustedHttpsSource = scheme == "https" && (isTrustedDownloadHost(host) || host in localSafeHosts)
+        if (isTrustedHttpsSource) return null
 
         val lowerMime = mimeType.lowercase()
         val lowerDisp = contentDisposition.lowercase()
         val lowerPath = (uri?.path ?: trimmed.substringBefore('?')).lowercase()
 
-        val hasRiskyExt = (dangerousExecutableExtensions + riskyDropperArchives).any { ext ->
+        val hasExecutableExt = dangerousExecutableExtensions.any { ext ->
+            lowerPath.endsWith(ext) || lowerDisp.contains(ext)
+        }
+        val hasHttpRiskyArchive = scheme == "http" && riskyDropperArchives.any { ext ->
             lowerPath.endsWith(ext) || lowerDisp.contains(ext)
         }
         val hasExecutableMime = lowerMime.contains("application/vnd.android.package-archive") ||
@@ -214,7 +322,7 @@ object ThreatShieldEngine {
             lowerMime.contains("application/x-sh") ||
             (scheme == "http" && lowerMime.contains("zip"))
 
-        if ((hasRiskyExt || hasExecutableMime) && !isExplicitlyAllowedOnce(trimmed, host)) {
+        if ((hasExecutableExt || hasHttpRiskyArchive || hasExecutableMime) && !isExplicitlyAllowedOnce(trimmed, host)) {
             return ThreatAssessment(
                 url = trimmed,
                 host = host.ifBlank { "download source" },
@@ -224,9 +332,9 @@ object ThreatShieldEngine {
                     ThreatCategory.DRIVE_BY_BINARY_DOWNLOAD
                 },
                 reason = if (scheme == "http") {
-                    "This site attempted an unencrypted HTTP download of a potentially dangerous installer or archive."
+                    "This site attempted an unencrypted HTTP download of an installer or archive."
                 } else {
-                    "This website triggered a download of an executable package (.apk/.exe/.bat/.scr) or archive."
+                    "This app or executable comes from an unverified website. Only download it if you trust '${host.ifBlank { "this source" }}'."
                 },
                 isDangerousDownload = true
             )
