@@ -11,7 +11,7 @@ object BrowserConfig {
     const val GITHUB_OWNER = "hackoilll000"
     const val REPO_NAME = "Ayush-Khoj-Browser"
     const val GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/$GITHUB_OWNER/$REPO_NAME/releases/latest"
-    const val VERSION_NAME = "2.5.0"
+    const val VERSION_NAME = "2.5.1"
     const val AUTHOR_NAME = "Ayush Mondal"
     const val AUTHOR_GRADE = "Class 9th"
     const val YOUTUBE_HANDLE = "@trbfireops"
@@ -21,7 +21,7 @@ object BrowserConfig {
     const val NO_COPY_NOTICE = "Original work by Ayush Mondal. Do not copy, clone, or redistribute without written permission."
     const val AI_FILTER_BETA_TAG = "BETA TESTING"
     const val DEFAULT_HOME_URL = "about:aether-home"
-    const val DEFAULT_USER_AGENT_TAG = "AyushKhoj/2.5"
+    const val DEFAULT_USER_AGENT_TAG = "AyushKhoj/2.5.1"
     const val MAX_LIVE_WEBVIEWS = 3
     const val MAX_CLOSED_TABS_VAULT = 100
     const val DATABASE_NAME = "ayush_khoj_browser.db"

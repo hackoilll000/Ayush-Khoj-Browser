@@ -32,9 +32,9 @@ class AyushKhojAuditTest {
     @Test
     fun `config identity and enums are complete for v2_5`() {
         assertEquals("Ayush Khoj", BrowserConfig.APP_DISPLAY_NAME)
-        assertEquals("2.5.0", BrowserConfig.VERSION_NAME)
-        assertEquals(10, ThemePreset.entries.size)
-        assertEquals(6, HomeUiStyle.entries.size)
+        assertEquals("2.5.1", BrowserConfig.VERSION_NAME)
+        assertEquals(20, ThemePreset.entries.size)
+        assertEquals(8, HomeUiStyle.entries.size)
         assertEquals(4, SoundPack.entries.size)
         assertEquals(ThemePreset.TITANIUM_SLATE, ThemePreset.fromId("titanium_slate"))
         assertEquals(ThemePreset.SOLAR_SAND, ThemePreset.fromId("solar_sand"))

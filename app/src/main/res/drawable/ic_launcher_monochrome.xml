@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist monochrome compass-prism silhouette centered inside the 66dp adaptive safe zone -->
+    <group
+        android:translateX="54"
+        android:translateY="54"
+        android:scaleX="0.62"
+        android:scaleY="0.62">
+        <!-- Outer precision ring -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="6.5"
+            android:pathData="M0,-40 A40,40 0 1,1 -0.01,-40 Z" />
+        <!-- Four-point optical star / compass prism -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M0,-38 L9,-9 L38,0 L9,9 L0,38 L-9,9 L-38,0 L-9,-9 Z" />
+        <!-- Diagonal navigation needle cutout -->
+        <path
+            android:fillColor="#000000"
+            android:pathData="M24,-24 L6,6 L-24,24 L-6,-6 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M20,-20 L5,5 L-20,20 L-5,-5 Z" />
+    </group>
+</vector>

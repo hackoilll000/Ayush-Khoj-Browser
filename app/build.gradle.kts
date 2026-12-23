@@ -18,8 +18,8 @@ android {
     applicationId = "com.ayushkhoj.browser"
     minSdk = 24
     targetSdk = 37
-    versionCode = 5
-    versionName = "2.5.0"
+    versionCode = 6
+    versionName = "2.5.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

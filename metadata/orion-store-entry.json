@@ -1,0 +1,17 @@
+[
+  {
+    "name": "Ayush Khoj Browser",
+    "id": "ayush-khoj-browser",
+    "packageName": "com.ayushkhoj.browser",
+    "description": "Fast, zero-telemetry Android web browser built with Kotlin & Jetpack Compose featuring 23+ search engines, unified logins, Zero-Trace Ghost Mode, 20 Dark/Light themes, Liquid Glass UI, 12 local fonts, customizable buttons, safe APK downloads, and 4 family profile modes.",
+    "icon": "https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main/assets/icons/app-icon-512.png",
+    "repoUrl": "https://github.com/hackoilll000/Ayush-Khoj-Browser",
+    "githubRepo": "hackoilll000/Ayush-Khoj-Browser",
+    "gitlabRepo": "",
+    "author": "Ayush Mondal",
+    "category": "Browser",
+    "platform": "Android",
+    "latestVersion": "2.5.1",
+    "screenshots": []
+  }
+]

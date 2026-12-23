@@ -3,8 +3,8 @@
   "displayName": "Ayush Khoj Browser",
   "codeName": "AetherBrowse",
   "packageId": "com.ayushkhoj.browser",
-  "versionName": "2.5.0",
-  "versionCode": 5,
+  "versionName": "2.5.1",
+  "versionCode": 6,
   "minSdk": 24,
   "minAndroidVersion": "7.0",
   "targetSdk": 37,
@@ -19,17 +19,23 @@
     "youtubeSubscribeUrl": "https://www.youtube.com/@trbfireops?sub_confirmation=1"
   },
   "repository": "https://github.com/hackoilll000/Ayush-Khoj-Browser",
+  "rawRepository": "https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main",
   "issueTracker": "https://github.com/hackoilll000/Ayush-Khoj-Browser/issues",
+  "privacyPolicy": "https://github.com/hackoilll000/Ayush-Khoj-Browser/blob/main/PRIVACY.md",
   "securityPolicy": "https://github.com/hackoilll000/Ayush-Khoj-Browser/blob/main/SECURITY.md",
   "license": "All Rights Reserved (Proprietary; third-party libs under Apache 2.0 / SIL OFL 1.1)",
   "shortDescription": "Fast, privacy-first Android browser with 23+ search engines, 20 themes & Ghost Mode.",
   "fullDescriptionFile": "fastlane/metadata/android/en-US/full_description.txt",
   "changelogFile": "CHANGELOG.md",
+  "iconPath": "assets/icons/app-icon-512.png",
+  "featureGraphicPath": "assets/promotional/feature-graphic-1024x500.png",
+  "socialPreviewPath": "assets/promotional/social-preview-1280x640.png",
   "privacyHighlights": [
     "Zero personal telemetry",
     "No analytics or ad SDKs",
     "On-device Room/DataStore storage",
     "Hardware-backed AndroidKeyStore AES-256-GCM vault"
   ],
-  "screenshotsStatus": "Pending real device capture"
+  "brandingStatus": "Complete (icons, monochrome adaptive icon, SVG mark, banners, feature graphic, social preview)",
+  "screenshotsStatus": "Pending real device capture (see assets/screenshots/README.md)"
 }

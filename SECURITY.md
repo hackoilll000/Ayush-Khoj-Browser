@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| `2.5.x` (`versionCode 5`) | Yes |
-| `2.4.x` and earlier | No (upgrade recommended) |
+| `2.5.1` (`versionCode 6`) | Yes |
+| `2.5.0` and earlier | No (upgrade recommended) |
 
 ## Reporting a Vulnerability
 

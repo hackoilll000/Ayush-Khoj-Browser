@@ -1,0 +1,5 @@
+v2.5.1 — Safe Downloads, Graphics Optimization & Branding Polish
+• Fixed false harmful-app warnings for trusted HTTPS sources (GitHub, F-Droid, APKMirror, APKPure, Uptodown, GitLab, Codeberg, Google Play, etc.) while keeping blocks for spoofed subdomains, HTTP installers, and unknown sites.
+• Fixed "Download Anyway / Proceed Anyway" so confirmed downloads start immediately.
+• Optimized WebView graphics capability probing to run lazily only when opening Performance Center.
+• Added Android 13+ monochrome adaptive launcher icon and complete brand/store presentation assets.

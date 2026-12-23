@@ -2,6 +2,21 @@
 
 All notable changes to **Ayush Khoj Browser (`com.ayushkhoj.browser`)** are documented in this file.
 
+## [2.5.1] - 2026-12-22
+
+### Added
+- **Android 13+ Monochrome Adaptive Launcher Icon:** Added `ic_launcher_monochrome.xml` inside `mipmap-anydpi-v26` matching the brushed-titanium compass-prism emblem.
+- **Complete Brand & Store Presentation Suite:** Added `assets/icons/`, `assets/branding/` (dark/light logos, transparent PNG, SVG mark, YouTube thumbnail), `assets/banners/project-banner.png`, `assets/promotional/social-preview-1280x640.png`, `assets/promotional/feature-graphic-1024x500.png`, and synced Fastlane icon/feature graphic.
+- **Full Technical & Directory Documentation:** Added `PRIVACY.md`, `SUPPORT.md`, `FAQ.md`, `docs/INSTALLATION.md`, `docs/FEATURES.md`, `docs/BUILDING.md`, `docs/ARCHITECTURE.md`, `docs/PERMISSIONS.md`, `docs/DEMO_VIDEO_PLAN.md`, `docs/ORION_STORE_SUBMISSION.md`, `docs/DIRECTORY_SUBMISSION_GUIDES.md`, and `metadata/orion-store-entry.json`.
+
+### Fixed
+- **Safe APK Downloads & "Proceed Anyway":** Trusted HTTPS software/APK sources (GitHub & release CDNs, F-Droid, IzzyOnDroid, GitLab, Codeberg, SourceForge, APKMirror, APKPure, Uptodown, Google Play, etc., matched strictly by exact domain or `.domain` suffix) and normal HTTPS `.zip` archives no longer trigger false harmful-app warnings. Spoofed subdomains (`github.com.evil.xyz`), unencrypted `http://` installers, and unknown executables still warn, and tapping **Download Anyway / Proceed Anyway** now uses a short-lived bypass window and starts the download immediately with inferred MIME type.
+- **Lazy WebGL Capability Probe:** Fixed `PerformanceAndGamingMonitor.PROBE_GRAPHICS_CAPABILITIES_SCRIPT` to use separate `<canvas>` elements for 2D/WebGL/WebGL2, immediately release temporary GL contexts via `WEBGL_lose_context`, and run lazily only when opening the **Performance Center**.
+
+### Optimized
+- Kept promotional branding assets outside `app/src/main/res/drawable/` so the APK remains lean (~25 MB debug universal APK).
+- Bumped `versionCode` to `6` and `versionName` to `2.5.1` (`DEFAULT_USER_AGENT_TAG = "AyushKhoj/2.5.1"`).
+
 ## [2.5.0] - 2026-12-22
 
 ### Added
