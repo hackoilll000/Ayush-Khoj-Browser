@@ -52,13 +52,13 @@ datastore
 ## 4. Social Sharing Materials
 
 ### Short Introduction (X / Twitter / Threads)
-> Just shipped **Ayush Khoj Browser v2.5.0** for Android — built with Kotlin & Jetpack Compose!
+> Just shipped **Ayush Khoj Browser v2.5.1** for Android — built with Kotlin & Jetpack Compose!
 > 23+ search engines, Zero-Trace Ghost Mode, 20 Dark/Light themes, Liquid Glass top bar, 12 local fonts, customizable buttons & 4 profile modes (Default / Minor / Adult / Senior). Zero telemetry.
 > Repo: https://github.com/hackoilll000/Ayush-Khoj-Browser
 > Subscribe: https://www.youtube.com/@trbfireops?sub_confirmation=1
 
 ### Feature-Focused Post (Reddit `r/androidapps` / `r/Android` / Discord)
-> **Ayush Khoj Browser v2.5.0 (Kotlin + Jetpack Compose)**
+> **Ayush Khoj Browser v2.5.1 (Kotlin + Jetpack Compose)**
 > Built a lightweight, zero-telemetry Android search browser focused on clean design and privacy:
 > - **23+ search engines** with unified Normal-mode logins (switch engines without logging in again)
 > - **Zero-Trace Ghost Mode** (isolated cookies/storage + screenshot blocking)
@@ -71,7 +71,7 @@ datastore
 > GitHub: https://github.com/hackoilll000/Ayush-Khoj-Browser
 
 ### Technical Post (LinkedIn / Hacker News / Dev Communities)
-> I built **Ayush Khoj Browser (`AetherBrowse`)** using Kotlin 2.4, Jetpack Compose (Material 3), AndroidX WebKit, Room, DataStore, OkHttp, and hardware-backed AndroidKeyStore AES-256-GCM encryption. Key engineering highlights in v2.5.0 include cycle-safe `MutableContextWrapper` activity attachment for WebView stability, zero-GPU-blur optical floating bars for high legibility, 12 locally bundled SIL OFL 1.1 fonts, WCAG AA+ contrast checking across 20 palettes, and a loopback-only optional MCP bridge (off by default).
+> I built **Ayush Khoj Browser (`AetherBrowse`)** using Kotlin 2.4, Jetpack Compose (Material 3), AndroidX WebKit, Room, DataStore, OkHttp, and hardware-backed AndroidKeyStore AES-256-GCM encryption. Key engineering highlights in v2.5.1 include cycle-safe `MutableContextWrapper` activity attachment for WebView stability, zero-GPU-blur optical floating bars for high legibility, 12 locally bundled SIL OFL 1.1 fonts, WCAG AA+ contrast checking across 20 palettes, and a loopback-only optional MCP bridge (off by default).
 > Repo: https://github.com/hackoilll000/Ayush-Khoj-Browser
 
 ---
@@ -80,6 +80,6 @@ datastore
 
 1. Set **About → Description** and **Topics** listed above.
 2. Push this workspace commit to GitHub.
-3. Optional: Create a **GitHub Release (`v2.5.0`)** attaching the verified APK and `SHA256SUMS.txt` (enables Obtainium tracking).
+3. Optional: Create a **GitHub Release (`v2.5.1`)** attaching the verified APK and `SHA256SUMS.txt` (enables Obtainium tracking).
 4. Optional: Enable **Private Vulnerability Reporting** under *Settings → Code security and analysis*.
 5. Optional: Add real device screenshots under `fastlane/metadata/android/en-US/images/phoneScreenshots/`.

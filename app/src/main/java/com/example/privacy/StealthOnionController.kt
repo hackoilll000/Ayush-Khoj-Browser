@@ -82,7 +82,7 @@ object StealthOnionController {
 
         if (!stealthEnabled) {
             val desired = AppliedProxyState(usingProxy = false, scheme = "", host = "", port = 0)
-            if (lastAppliedState != desired && supported) {
+            if (lastAppliedState != desired && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
                 runCatching {
                     ProxyController.getInstance().clearProxyOverride(mainExecutor) {}
                 }
@@ -99,7 +99,7 @@ object StealthOnionController {
 
         val reachable = probeLocalProxy(cleanHost, validPort)
         val scheme = if (proxyType.equals("HTTP", true)) "http" else "socks5"
-        if (reachable && supported) {
+        if (reachable && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             val desired = AppliedProxyState(usingProxy = true, scheme = scheme, host = cleanHost, port = validPort)
             if (lastAppliedState != desired) {
                 val applied = runCatching {
@@ -124,7 +124,7 @@ object StealthOnionController {
         }
 
         val clearedState = AppliedProxyState(usingProxy = false, scheme = "", host = "", port = 0)
-        if (lastAppliedState != clearedState && supported) {
+        if (lastAppliedState != clearedState && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             runCatching {
                 ProxyController.getInstance().clearProxyOverride(mainExecutor) {}
             }

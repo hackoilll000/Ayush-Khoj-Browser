@@ -4,7 +4,7 @@
 
 1. Open the repository root in the **Project File Explorer**.
 2. Choose the APK file you need:
-   - **`AyushKhoj_Debug_Optimized.APK`** — Latest `v2.5.1` (`versionCode = 6`, debug-signed, ~25 MB)
+   - **`AyushKhoj_Debug_Optimized.APK`** — Latest `v2.5.1` (`versionCode = 6`, debug-signed, ~26 MB)
    - **`AyushKhoj-v2.5.0.apk`** — Archived `v2.5.0` (`versionCode = 5`, ~25 MB)
    - **`AyushKhoj-v2.4.apk`** — Archived `v2.4` (~26 MB)
 3. Click the APK file to open it.
@@ -13,7 +13,7 @@
    ```bash
    sha256sum AyushKhoj_Debug_Optimized.APK
    ```
-   Expected SHA-256 (`v2.5.1`): `4c6e1efd806aca169782715921096a621576af3f94341d2b33e44b1ea8011b60`
+   Expected SHA-256 (`v2.5.1`): `515abd79f1de2783b8a48312e6a03e2dabf0f23015ef5c9f69c86fd60aadb22b`
 6. Open the downloaded APK on your Android device (`Android 7.0+`, API 24–37).
 7. When prompted, allow **Install unknown apps** for your file manager or browser.
 8. Complete installation and launch **Ayush Khoj**.

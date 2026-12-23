@@ -59,8 +59,22 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Compile Unit Tests
-        run: ./gradlew :app:compileDebugUnitTestKotlin --no-daemon
+      - name: Validate Repository Docs, Metadata & Assets
+        run: python3 scripts/verify_repo.py
+
+      - name: Run Android Lint
+        run: ./gradlew :app:lintDebug --no-daemon
+
+      - name: Compile & Run Targeted Unit Tests
+        run: |
+          ./gradlew :app:compileDebugUnitTestKotlin --no-daemon
+          ./gradlew :app:testDebugUnitTest --no-daemon \
+            --tests "com.example.ExampleUnitTest" \
+            --tests "com.example.AyushKhojAuditTest" \
+            --tests "com.example.SecurityAndOtaTest.ota*" \
+            --tests "com.example.SecurityAndOtaTest.runtime*" \
+            --tests "com.example.SecurityAndOtaTest.threat*" \
+            --tests "com.example.SecurityAndOtaTest.trusted*"
 
       - name: Build Debug APK
         if: ${{ github.event.inputs.build_variant != 'release' }}

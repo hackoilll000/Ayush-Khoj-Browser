@@ -30,12 +30,23 @@
   "iconPath": "assets/icons/app-icon-512.png",
   "featureGraphicPath": "assets/promotional/feature-graphic-1024x500.png",
   "socialPreviewPath": "assets/promotional/social-preview-1280x640.png",
+  "showcaseOverviewPath": "assets/promotional/ui-showcase-overview.png",
+  "screenshots": [
+    "assets/screenshots/01-home-liquid-glass.png",
+    "assets/screenshots/02-all-20-color-themes.png",
+    "assets/screenshots/03-ui-styles-bento-glass.png",
+    "assets/screenshots/04-buttons-fonts-studio.png",
+    "assets/screenshots/05-browsing-liquid-top-media-pill.png",
+    "assets/screenshots/06-privacy-downloads-profiles.png",
+    "assets/screenshots/07-tabs-devtools-offline-games.png",
+    "assets/screenshots/08-about-creator-youtube.png"
+  ],
   "privacyHighlights": [
     "Zero personal telemetry",
     "No analytics or ad SDKs",
     "On-device Room/DataStore storage",
     "Hardware-backed AndroidKeyStore AES-256-GCM vault"
   ],
-  "brandingStatus": "Complete (icons, monochrome adaptive icon, SVG mark, banners, feature graphic, social preview)",
-  "screenshotsStatus": "Pending real device capture (see assets/screenshots/README.md)"
+  "brandingStatus": "Complete (icons, monochrome adaptive icon, SVG mark, banners, feature graphic, social preview, UI showcase collage)",
+  "screenshotsStatus": "8 professionally edited 1080x2280 UI & feature showcase PNGs generated (Stealth Onion Mode excluded by design)"
 }

@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "screenshotting-apps": {
+      "commit": "612e31ede8b03154057282578334d1857b7c5bb9",
+      "computedHash": "d7fffc347f49f4d5a411a63281201d3e52fb97df55c3ffb45521d307c950c1aa",
+      "skillPath": "skill.md",
+      "source": "alexanderop/app-screenshots",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

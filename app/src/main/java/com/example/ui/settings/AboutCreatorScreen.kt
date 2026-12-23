@@ -1,8 +1,8 @@
 package com.example.ui.settings
 
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
+import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -223,7 +223,7 @@ fun AboutCreatorScreen(onDismiss: () -> Unit) {
                         Button(
                             onClick = {
                                 val opened = runCatching {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BrowserConfig.YOUTUBE_SUBSCRIBE_URL))
+                                    val intent = Intent(Intent.ACTION_VIEW, BrowserConfig.YOUTUBE_SUBSCRIBE_URL.toUri())
                                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     context.startActivity(intent)
                                     true

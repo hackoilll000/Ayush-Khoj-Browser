@@ -23,7 +23,7 @@ body:
     id: app_version
     attributes:
       label: App Version / APK File
-      placeholder: e.g. AyushKhoj_Debug_Optimized.APK (v2.5.0, code 5)
+      placeholder: e.g. AyushKhoj_Debug_Optimized.APK (v2.5.1, code 6)
     validations:
       required: true
   - type: input

@@ -12,6 +12,15 @@
     "category": "Browser",
     "platform": "Android",
     "latestVersion": "2.5.1",
-    "screenshots": []
+    "screenshots": [
+      "https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main/assets/screenshots/01-home-liquid-glass.png",
+      "https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main/assets/screenshots/02-all-20-color-themes.png",
+      "https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main/assets/screenshots/03-ui-styles-bento-glass.png",
+      "https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main/assets/screenshots/04-buttons-fonts-studio.png",
+      "https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main/assets/screenshots/05-browsing-liquid-top-media-pill.png",
+      "https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main/assets/screenshots/06-privacy-downloads-profiles.png",
+      "https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main/assets/screenshots/07-tabs-devtools-offline-games.png",
+      "https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main/assets/screenshots/08-about-creator-youtube.png"
+    ]
   }
 ]

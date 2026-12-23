@@ -2,6 +2,45 @@
 
 Ayush Khoj Browser follows a clean modular **MVVM + Repository** layout built with **Kotlin 2.4.21**, **Jetpack Compose (Material 3)**, **Coroutines/Flow**, **Room 2.7.0**, **DataStore 1.1.7**, **OkHttp 4.10.0**, **Moshi 1.15.2**, and **AndroidX WebKit 1.12.1**.
 
+---
+
+## System Diagrams
+
+### 1. Layered MVVM + Repository Architecture
+![Architecture Overview](../assets/diagrams/architecture-overview.png)
+
+```mermaid
+flowchart TB
+    UI["Jetpack Compose UI Layer<br/>BrowserScreen · HomeSearchScreen · CustomizationStudio · AboutCreator"]
+    VM["ViewModel & Session Engine<br/>BrowserViewModel · WebViewEngine · OmniboxIntelligence · PageSummarizer"]
+    PRIV["On-Device Privacy & Safety Layer<br/>AdBlockerEngine · ThreatShieldEngine · WebsiteLock · Adult18+ Guard"]
+    DL["Downloads & Media Layer<br/>DownloadEngine (OkHttp) · MediaDetectionEngine · PrivateExportManager (SAF)"]
+    DATA["Local Persistence & Security<br/>Room SQLite · DataStore · AndroidKeyStore AES-256-GCM · RuntimeIntegrityGuard"]
+
+    UI --> VM
+    VM --> PRIV
+    VM --> DL
+    VM --> DATA
+    DL --> PRIV
+    DL --> DATA
+```
+
+### 2. Safe APK Download & Pre-Load Threat Shield Pipeline (`v2.5.1`)
+![Safe Download & Threat Shield Pipeline](../assets/diagrams/safe-download-threat-flow.png)
+
+```mermaid
+flowchart LR
+    REQ["URL / Download Intercept"] --> BYPASS{"Temporary 20s Bypass<br/>Active for Host?"}
+    BYPASS -- "Yes" --> START["Allow Load / Download"]
+    BYPASS -- "No" --> SPOOF{"Credential URL, Raw IP,<br/>or Punycode xn--?"}
+    SPOOF -- "Yes" --> WARN["HarmfulSiteWarningDialog<br/>Close Site OR Proceed Anyway (20s)"]
+    SPOOF -- "No" --> ALLOW{"Trusted HTTPS Software Source?<br/>(GitHub, F-Droid, APKMirror, GitLab...)"}
+    ALLOW -- "Yes" --> START
+    ALLOW -- "No (Unknown APK / HTTP / Phish)" --> WARN
+```
+
+---
+
 ## Module & Package Layout
 
 ```text

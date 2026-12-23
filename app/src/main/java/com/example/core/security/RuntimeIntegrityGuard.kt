@@ -2,6 +2,7 @@ package com.example.core.security
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import com.example.BuildConfig
 import com.example.R
@@ -221,16 +222,9 @@ object RuntimeIntegrityGuard {
         if (!appName.contains("Ayush", ignoreCase = true) || !creatorDesc.contains(expectedCreator, ignoreCase = true)) {
             return@runCatching false
         }
-        val bytes = context.resources.openRawResource(R.drawable.creator_ayush_mondal).use { stream ->
-            val header = ByteArray(12)
-            val read = stream.read(header)
-            if (read < 8) return@runCatching false
-            // Accept PNG, JPEG, or WebP signatures
-            val isPng = header[0] == 0x89.toByte() && header[1] == 0x50.toByte() && header[2] == 0x4E.toByte()
-            val isJpeg = header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte()
-            val isRiff = header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() && header[2] == 'F'.code.toByte()
-            (isPng || isJpeg || isRiff) && stream.available() >= 512
-        }
-        bytes
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeResource(context.resources, R.drawable.creator_ayush_mondal, opts)
+        val mime = opts.outMimeType
+        opts.outWidth >= 32 && opts.outHeight >= 32 && (mime == null || mime.startsWith("image/"))
     }.getOrDefault(false)
 }

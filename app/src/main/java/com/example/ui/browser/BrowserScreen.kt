@@ -92,6 +92,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1729,7 +1730,7 @@ private fun FloatingMediaControlPill(
 ) {
     val tokens = LocalAetherTokens.current
     val speeds = remember { listOf(1.0f, 1.25f, 1.5f, 2.0f) }
-    var speedIdx by remember { mutableStateOf(0) }
+    var speedIdx by remember { mutableIntStateOf(0) }
     val currentSpeed = speeds[speedIdx]
     val borderColor = if (tokens.aiAccentLining) tokens.aiLiningColor.copy(alpha = 0.55f) else tokens.specularHighlight
 

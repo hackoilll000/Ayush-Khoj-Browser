@@ -58,6 +58,6 @@ Every feature listed below is verified directly against the Kotlin source code u
 
 ## 4. Planned / Not Yet Implemented
 
-- Real physical-device screenshot & demo video capture (pending device access).
+- Physical-device demo video & optional raw screencaps (8 edited UI showcase PNGs are included in `assets/screenshots/`; Stealth Onion Mode is intentionally excluded from screenshots).
 - Consistent private release keystore & published GitHub Release tag (enabling Obtainium and Orion Store submission).
 - Optional FOSS-compatible relicensing & plugin cleanup if targeting F-Droid / IzzyOnDroid.

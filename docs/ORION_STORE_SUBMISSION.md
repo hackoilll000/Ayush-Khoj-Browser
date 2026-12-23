@@ -24,7 +24,7 @@
 | `repoUrl` | `https://github.com/hackoilll000/Ayush-Khoj-Browser` | Verified |
 | `githubRepo` | `hackoilll000/Ayush-Khoj-Browser` | Verified |
 | `icon` | `https://raw.githubusercontent.com/hackoilll000/Ayush-Khoj-Browser/main/assets/icons/app-icon-512.png` | **Needs push to `main`** to go live |
-| `screenshots` | `[]` | **Pending real device capture** (see `assets/screenshots/README.md`) |
+| `screenshots` | 8 UI & feature showcase PNGs (`assets/screenshots/01..08-*.png`) | Populated in `metadata/orion-store-entry.json` (needs push to `main` to go live) |
 | Release APK | Tagged GitHub Release `v2.5.1` | **Pending manual release publish** |
 
 > **Important License Check:** Orion Store focuses on handpicked FOSS and cleaned apps. Because `LICENSE` is currently **All Rights Reserved**, confirm Orion Store's acceptance policy before submitting — or explicitly decide whether to adopt an OSI-approved license (e.g., Apache 2.0, MIT, GPL-3.0-or-later).
